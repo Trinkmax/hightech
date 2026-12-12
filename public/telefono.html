@@ -1,0 +1,20 @@
+<!doctype html>
+<!-- Marco de teléfono para revisar la vista móvil en una compu: /telefono.html?ir=/demo -->
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>fonOS · vista de teléfono</title>
+<style>
+  html,body{height:100%;margin:0;background:#101014;display:grid;place-items:center;font-family:-apple-system,system-ui,sans-serif}
+  .phone{width:430px;height:min(932px,calc(100vh - 16px));border-radius:46px;overflow:hidden;box-shadow:0 0 0 10px #000,0 0 0 12px #3a3a3e,0 40px 90px -20px rgba(0,0,0,.8);background:#000}
+  iframe{width:100%;height:100%;border:0;display:block}
+</style>
+</head>
+<body>
+<div class="phone"><iframe id="f" title="fonOS"></iframe></div>
+<script>
+  var to = new URLSearchParams(location.search).get('ir') || '/inicio';
+  document.getElementById('f').src = to;
+</script>
+</body>
+</html>

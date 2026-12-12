@@ -1,0 +1,22 @@
+import type { MetadataRoute } from 'next'
+
+// Para «Agregar a inicio»: fonOS se abre a pantalla completa, como una app.
+export default function manifest(): MetadataRoute.Manifest {
+  return {
+    name: 'fonOS',
+    short_name: 'fonOS',
+    description: 'El sistema para casas de iPhone: chats, ventas, stock, proveedores y finanzas.',
+    start_url: '/inicio',
+    scope: '/',
+    display: 'standalone',
+    orientation: 'portrait',
+    background_color: '#000000',
+    theme_color: '#000000',
+    lang: 'es-AR',
+    icons: [
+      { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+      { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+      { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+    ],
+  }
+}

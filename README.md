@@ -1,0 +1,73 @@
+# fonOS
+
+El sistema para casas de iPhone: **chats de WhatsApp e Instagram con IA**, **punto de venta**, **stock con IMEI**, **proveedores en consignación** (listas de precios, pedidos y cuenta corriente) y **finanzas** con trazabilidad por cuenta. Multi-organización. Se ve como una app nativa en el celular (barra inferior Liquid Glass) y como una app de escritorio en la compu.
+
+## Probarlo ya
+
+```bash
+npm install
+npm run dev
+```
+
+- **Sin cuenta:** abrí `http://localhost:3000/demo` — carga una casa de iPhone de ejemplo **en memoria** (no toca la base). Sirve para recorrer todo y para mostrárselo a alguien.
+- **Vista de teléfono en la compu:** `http://localhost:3000/telefono.html?ir=/demo`.
+- **Con cuenta real:** `http://localhost:3000/login` → «Crear cuenta» → elegí el nombre del local y, si querés, «Empezar con datos de ejemplo» (se guardan en tu organización y se borran desde Ajustes → Datos).
+- **En el iPhone:** con la Mac y el teléfono en la misma red, abrí `http://<IP-de-la-Mac>:3000` en Safari → Compartir → «Agregar a inicio». (La IP local está permitida en `next.config.ts` → `allowedDevOrigins`.)
+
+## Cómo está armado
+
+| Capa | Qué hace | Dónde |
+| --- | --- | --- |
+| App (Next.js 16, cliente) | Las pantallas leen y escriben Supabase desde el navegador con la clave publicable; RLS limita todo a la organización del usuario | `src/app`, `src/components` |
+| Datos | TanStack Query con caché persistida (abre al instante) y tiempo real | `src/lib/data`, `src/lib/app/providers.tsx` |
+| Dominio puro | Precios y cuotas, catálogo de venta, intérprete de listas, borrador rápido | `src/lib/domain` |
+| Base | Esquema `fonos` (30 tablas y 4 vistas), RLS por organización, RPC atómicas (venta, anulación, rendición, pases) | `supabase/migrations` |
+| Edge Functions | Dólar de InfoDolar, webhook de Meta, envío de mensajes, IA (Claude), ingesta de listas | `supabase/functions` (ver su [README](supabase/functions/README.md)) |
+| Modo demo | Un Supabase de mentira en memoria con los mismos datos de ejemplo | `src/lib/demo` |
+
+Las convenciones de código y de diseño están en [`AGENTS.md`](AGENTS.md).
+
+### Secciones
+
+- **Inicio** — dólar del día (el más alto de InfoDolar), ventas, quién espera respuesta, stock, deuda con proveedores y caja.
+- **Chats** — la bandeja de WhatsApp + Instagram, igual a WhatsApp: fotos con visor, notas de voz que se escuchan ahí mismo (con velocidad), videos, documentos y ubicaciones; se mandan adjuntos eligiéndolos, pegándolos o arrastrándolos. **Por responder**: cada conversación sin contestar es una tarjeta con una respuesta sugerida (precios, stock y cuotas del día); deslizás a la derecha y se envía, a la izquierda «Listo», abajo «Después». Etiquetas automáticas, respuestas rápidas (`/`), «pasar un precio» y ficha del cliente con sus compras.
+- **Vender** — lo que está en el local o «a pedido» de las listas de hoy; descuentos y promos; cobro repartido entre cuentas (dólares, pesos al cambio del día, transferencia con alias a un toque, tarjeta en cuotas con recargo, equipo en parte de pago); comprobante por WhatsApp.
+- **Stock** — equipos con IMEI, batería, dueño (consignación / propio / parte de pago) y accesorios por cantidad.
+- **Proveedores** — «Precios de hoy» comparando a todos los proveedores variante por variante, carga de listas pegando el texto de WhatsApp o una planilla de Google, pedido por proveedor listo para mandar por WhatsApp, cuenta corriente y rendiciones.
+- **Finanzas** — cuentas con saldo, movimientos (ventas, gastos, rendiciones, pases y cambio de moneda) e historial de ventas con anulación.
+- **Ajustes** — dólar, márgenes, cuotas, promos, canales de Meta, IA, etiquetas, respuestas rápidas, automatizaciones y claves de API por organización.
+
+## Conectar lo externo (por organización, desde Ajustes)
+
+- **Dólar:** se actualiza solo. La tarea programada `fonos-tick` (pg_cron, cada 15 min de 9 a 21 h, lunes a sábado) lee InfoDolar y guarda cada lectura; la app usa el máximo del último día con cotización. Se puede elegir tipo, plaza, ajuste o cargarlo a mano.
+- **WhatsApp e Instagram (Meta):** Ajustes → WhatsApp e Instagram. Se carga el identificador del número, el token y el *app secret*; la URL del webhook es `…/functions/v1/fonos-meta-webhook/<id-de-la-organización>`.
+- **Inteligencia artificial:** Ajustes → Inteligencia artificial → clave de Anthropic de la organización. Sin clave, las sugerencias salen de un borrador por reglas (precios y cuotas reales, sin IA).
+- **Listas de proveedores:** pegando el texto, con un link de Google Sheets (se sincroniza solo cada 30 min), marcando el chat del proveedor (sus mensajes se leen como listas) o por API (`fonos-ingest`, con una clave de API de la organización).
+  - **Grupos y difusiones de WhatsApp: es el límite más importante.** Por la conexión oficial de Meta entra lo que el proveedor le escribe *directo* al número del local.
+    - *Difusiones:* WhatsApp sólo se las entrega a quien tiene agendado al que las manda ([ayuda de WhatsApp](https://faq.whatsapp.com/861663048350950/)). Un número conectado sólo por la API no tiene agenda: no hay que contar con que lleguen.
+    - *Grupos:* la API de grupos de Meta es para cuentas oficiales y grupos de hasta 8 personas ([documentación](https://developers.facebook.com/documentation/business-messaging/whatsapp/groups/)); no contempla leer un grupo que ya existe.
+    - *Puente (gateway):* programas como Evolution API o WAHA pueden leer grupos y difusiones y reenviarlos a `fonos-ingest/message` con una clave de API. **No son oficiales y WhatsApp puede suspender el número que los usa:** usar una línea aparte, nunca la del local.
+    - *Sin riesgo:* pegar la lista en «Cargar lista», conectar la planilla de Google, o pedirle al proveedor que la mande directo al número del local y marcar ese chat como suyo.
+  - Si un proveedor manda dos listas el mismo día, la más nueva reemplaza a la anterior.
+
+Los secretos (tokens, claves) se guardan cifrados en Supabase Vault y nunca vuelven al navegador.
+
+## Comandos
+
+| | |
+| --- | --- |
+| `npm run dev` | Servidor de desarrollo |
+| `npm run build` | Compilación de producción |
+| `npm run typecheck` | Tipos |
+| `npm run sync:shared` | Copia el dominio puro a `supabase/functions/_shared` (antes de desplegar funciones) |
+| `node --experimental-strip-types src/lib/domain/price-list-parser.test.ts` | Las 64 pruebas del intérprete de listas |
+
+Variables (`.env.local`): `NEXT_PUBLIC_SUPABASE_URL` y `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. No hay claves secretas en la app.
+
+## Qué está en producción
+
+Seis Edge Functions desplegadas en el proyecto de Supabase (todas con `verify_jwt: false`: validan la sesión, la firma de Meta o la clave de API en su propio código): `fonos-signup`, `fonos-send`, `fonos-tick`, `fonos-meta-webhook`, `fonos-ai` y `fonos-ingest`. Para volver a desplegar una: `npm run sync:shared` y `supabase functions deploy <nombre> --no-verify-jwt` (con la CLI de Supabase con sesión iniciada).
+
+## Base de datos compartida
+
+El proyecto de Supabase aloja otros esquemas de proyectos anteriores. Quedaron **ocultos y sin consumo** (API sin exponer, crons pausados, buckets privados); se restauran con `supabase/legacy/restore_legacy.sql`. El turnero del esquema `public` sigue activo porque está en uso.

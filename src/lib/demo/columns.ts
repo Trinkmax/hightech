@@ -1,0 +1,36 @@
+// Las columnas de cada tabla del esquema `fonos` (generado desde la base).
+// El modo demo las usa para rechazar, igual que la base real, una escritura a
+// una columna que no existe: lo que anda en el demo anda con una cuenta de verdad.
+// Si se agrega una columna en una migración, se suma acá.
+export const COLUMNS: Record<string, readonly string[]> = {
+  account_movements: ['id', 'org_id', 'account_id', 'amount', 'amount_usd', 'fx_rate', 'kind', 'category', 'description', 'sale_id', 'settlement_id', 'transfer_id', 'occurred_at', 'created_by', 'created_at'],
+  accounts: ['id', 'org_id', 'name', 'kind', 'currency', 'holder', 'alias', 'cbu', 'color', 'opening_balance', 'is_active', 'sort', 'created_at'],
+  ai_drafts: ['conversation_id', 'org_id', 'body', 'model', 'based_on_message_at', 'created_at'],
+  api_keys: ['id', 'org_id', 'name', 'prefix', 'key_hash', 'last_used_at', 'revoked_at', 'created_by', 'created_at'],
+  automations: ['id', 'org_id', 'name', 'description', 'trigger', 'actions', 'is_active', 'runs_count', 'last_run_at', 'created_at'],
+  channels: ['id', 'org_id', 'platform', 'name', 'external_id', 'display_id', 'waba_id', 'graph_version', 'status', 'last_event_at', 'last_error', 'created_at'],
+  contacts: ['id', 'org_id', 'name', 'phone', 'wa_id', 'ig_id', 'ig_username', 'email', 'avatar_url', 'notes', 'kind', 'created_at', 'updated_at'],
+  conversation_tags: ['conversation_id', 'tag_id', 'org_id', 'source', 'created_at'],
+  conversations: ['id', 'org_id', 'channel_id', 'contact_id', 'platform', 'kind', 'supplier_id', 'title', 'status', 'unread_count', 'pinned', 'archived', 'muted', 'last_message_at', 'last_message_preview', 'last_message_dir', 'last_message_type', 'last_message_status', 'last_inbound_at', 'waiting_since', 'snoozed_until', 'assigned_to', 'ai_mode', 'intent', 'summary', 'created_at', 'updated_at'],
+  fx_readings: ['id', 'source', 'kind', 'region', 'buy', 'sell', 'quoted_at', 'captured_at'],
+  fx_sync: ['id', 'checked_at', 'ok', 'readings', 'message'],
+  memberships: ['org_id', 'user_id', 'role', 'display_name', 'email', 'created_at'],
+  messages: ['id', 'org_id', 'conversation_id', 'direction', 'type', 'body', 'media_url', 'media_mime', 'media_meta', 'status', 'external_id', 'reply_to_id', 'sender', 'sent_by', 'error', 'created_at'],
+  organizations: ['id', 'name', 'slug', 'logo_url', 'timezone', 'settings', 'created_by', 'created_at', 'updated_at'],
+  payment_plans: ['id', 'org_id', 'name', 'installments', 'surcharge_pct', 'account_id', 'is_active', 'sort', 'created_at'],
+  price_list_items: ['id', 'org_id', 'price_list_id', 'supplier_id', 'raw_line', 'category', 'model', 'storage', 'colors', 'condition', 'battery', 'variant_key', 'variant_label', 'price_usd', 'price_ars', 'notes', 'position', 'created_at'],
+  price_lists: ['id', 'org_id', 'supplier_id', 'source_id', 'origin', 'raw_text', 'message_id', 'status', 'parser', 'items_count', 'error', 'received_at', 'parsed_at', 'created_by', 'created_at'],
+  promotions: ['id', 'org_id', 'name', 'description', 'kind', 'value', 'applies_to', 'starts_at', 'ends_at', 'is_active', 'created_at'],
+  purchase_order_items: ['id', 'org_id', 'order_id', 'offer_id', 'title', 'variant_key', 'color', 'qty', 'unit_price_usd', 'note', 'created_at'],
+  purchase_orders: ['id', 'org_id', 'supplier_id', 'status', 'message_text', 'total_usd', 'notes', 'sent_at', 'created_by', 'created_at', 'updated_at'],
+  quick_replies: ['id', 'org_id', 'title', 'shortcut', 'body', 'sort', 'created_at'],
+  sale_items: ['id', 'org_id', 'sale_id', 'stock_item_id', 'supplier_id', 'ownership', 'title', 'imei', 'qty', 'unit_price_usd', 'unit_cost_usd', 'discount_usd', 'total_usd', 'created_at'],
+  sale_payments: ['id', 'org_id', 'sale_id', 'account_id', 'method', 'currency', 'amount', 'fx_rate', 'amount_usd', 'surcharge_pct', 'installments', 'plan_id', 'reference', 'trade_in_item_id', 'created_at'],
+  sales: ['id', 'org_id', 'number', 'contact_id', 'customer_name', 'seller_id', 'seller_name', 'status', 'subtotal_usd', 'discount_usd', 'discount_reason', 'promo_id', 'total_usd', 'fx_rate', 'total_ars', 'cost_usd', 'profit_usd', 'conversation_id', 'notes', 'occurred_at', 'voided_at', 'created_at'],
+  stock_items: ['id', 'org_id', 'kind', 'category', 'title', 'model', 'storage', 'color', 'condition', 'variant_key', 'imei', 'serial', 'battery_health', 'qty', 'supplier_id', 'ownership', 'cost_usd', 'price_usd', 'status', 'notes', 'reserved_for', 'sale_id', 'received_at', 'sold_at', 'created_by', 'created_at', 'updated_at'],
+  supplier_ledger: ['id', 'org_id', 'supplier_id', 'kind', 'amount_usd', 'sale_id', 'sale_item_id', 'stock_item_id', 'settlement_id', 'description', 'occurred_at', 'created_by', 'created_at'],
+  supplier_settlements: ['id', 'org_id', 'supplier_id', 'amount_usd', 'account_id', 'currency', 'amount', 'fx_rate', 'notes', 'occurred_at', 'created_by', 'created_at'],
+  supplier_sources: ['id', 'org_id', 'supplier_id', 'kind', 'conversation_id', 'sheet_url', 'external_ref', 'label', 'auto_parse', 'is_active', 'last_sync_at', 'last_status', 'created_at'],
+  suppliers: ['id', 'org_id', 'name', 'phone', 'contact_id', 'color', 'default_ownership', 'notes', 'is_active', 'created_at'],
+  tags: ['id', 'org_id', 'name', 'color', 'slug', 'sort', 'created_at'],
+}

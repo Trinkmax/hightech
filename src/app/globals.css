@@ -1,0 +1,1054 @@
+@import "tailwindcss";
+
+/* =============================================================================
+   fonOS · sistema de diseño
+   Fiel a iOS 26: colores del sistema, tipografía San Francisco, materiales
+   Liquid Glass para la capa de navegación (barras, botones flotantes, hojas) y
+   superficies sólidas para el contenido. Todo sale de tokens: los componentes
+   no repiten hex sueltos, así claro y oscuro se resuelven solos.
+   ============================================================================= */
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+@custom-variant hoverable (@media (hover: hover) and (pointer: fine));
+
+:root {
+  color-scheme: light;
+
+  /* Fondos (agrupados de iOS) */
+  --canvas: #f2f2f7;
+  --surface: #ffffff;
+  --surface-2: #f2f2f7;
+  --surface-3: #e5e5ea;
+
+  /* Texto */
+  --ink: #000000;
+  --ink-2: rgba(60, 60, 67, 0.64);
+  --ink-3: rgba(60, 60, 67, 0.36);
+  --ink-4: rgba(60, 60, 67, 0.2);
+
+  /* Líneas y rellenos */
+  --line: rgba(60, 60, 67, 0.13);
+  --line-strong: rgba(60, 60, 67, 0.24);
+  --fill: rgba(120, 120, 128, 0.2);
+  --fill-2: rgba(120, 120, 128, 0.16);
+  --fill-3: rgba(118, 118, 128, 0.12);
+  --fill-4: rgba(116, 116, 128, 0.08);
+
+  /* Colores del sistema */
+  --blue: #007aff;
+  --green: #34c759;
+  --red: #ff3b30;
+  --orange: #ff9500;
+  --yellow: #ffcc00;
+  --mint: #00c7be;
+  --teal: #30b0c7;
+  --cyan: #32ade6;
+  --indigo: #5856d6;
+  --purple: #af52de;
+  --pink: #ff2d55;
+  --brown: #a2845e;
+  --gray: #8e8e93;
+  --tint: var(--blue);
+  --on-tint: #ffffff;
+
+  /* Liquid Glass */
+  --glass-bg: rgba(255, 255, 255, 0.62);
+  --glass-bg-clear: rgba(255, 255, 255, 0.28);
+  --glass-stroke: rgba(0, 0, 0, 0.05);
+  --glass-top: rgba(255, 255, 255, 0.95);
+  --glass-bottom: rgba(255, 255, 255, 0.5);
+  --glass-rim-a: rgba(255, 255, 255, 1);
+  --glass-rim-b: rgba(255, 255, 255, 0.7);
+  --glass-sheen: rgba(255, 255, 255, 0.55);
+  --glass-shadow: rgba(0, 0, 0, 0.16);
+  --glass-shadow-2: rgba(0, 0, 0, 0.08);
+  --glass-brightness: 1.06;
+  --glass-pill: rgba(0, 0, 0, 0.07);
+  --scrim: rgba(0, 0, 0, 0.28);
+
+  /* WhatsApp (claro) */
+  --wa-bg: #ffffff;
+  --wa-field: #f0f0f2;
+  --wa-text: #0a0a0a;
+  --wa-text-2: #767779;
+  --wa-text-3: #a0a1a3;
+  --wa-divider: rgba(60, 60, 67, 0.14);
+  --wa-accent: #1daa61;
+  --wa-accent-strong: #15803d;
+  --wa-on-accent: #ffffff;
+  --wa-chip-on-bg: #d9fdd3;
+  --wa-chip-on-text: #15603e;
+  --wa-chip-border: rgba(60, 60, 67, 0.16);
+  --wa-out: #d9fdd3;
+  --wa-in: #ffffff;
+  --wa-bubble-text: #0a0a0a;
+  --wa-meta-out: rgba(17, 27, 33, 0.52);
+  --wa-meta-in: rgba(17, 27, 33, 0.5);
+  --wa-tick: #34b7f1;
+  --wa-date-chip: rgba(255, 255, 255, 0.94);
+  --wa-wallpaper-base: #efeae2;
+  --wa-wallpaper-opacity: 0.5;
+  --wa-selected: rgba(0, 0, 0, 0.05);
+
+  /* Movimiento */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-ios: cubic-bezier(0.32, 0.72, 0, 1);
+
+  /* Medidas de la app */
+  --tabbar-h: 64px;
+  --tabbar-space: calc(var(--tabbar-h) + 14px + env(safe-area-inset-bottom, 0px));
+  --sidebar-w: 268px;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --canvas: #000000;
+  --surface: #1c1c1e;
+  --surface-2: #2c2c2e;
+  --surface-3: #3a3a3c;
+
+  --ink: #ffffff;
+  --ink-2: rgba(235, 235, 245, 0.64);
+  --ink-3: rgba(235, 235, 245, 0.34);
+  --ink-4: rgba(235, 235, 245, 0.18);
+
+  --line: rgba(84, 84, 88, 0.52);
+  --line-strong: rgba(84, 84, 88, 0.8);
+  --fill: rgba(120, 120, 128, 0.36);
+  --fill-2: rgba(120, 120, 128, 0.32);
+  --fill-3: rgba(118, 118, 128, 0.24);
+  --fill-4: rgba(118, 118, 128, 0.18);
+
+  --blue: #0a84ff;
+  --green: #30d158;
+  --red: #ff453a;
+  --orange: #ff9f0a;
+  --yellow: #ffd60a;
+  --mint: #63e6e2;
+  --teal: #40c8e0;
+  --cyan: #64d2ff;
+  --indigo: #5e5ce6;
+  --purple: #bf5af2;
+  --pink: #ff375f;
+  --brown: #ac8e68;
+  --gray: #8e8e93;
+
+  --glass-bg: rgba(44, 44, 48, 0.5);
+  --glass-bg-clear: rgba(120, 120, 128, 0.16);
+  --glass-stroke: rgba(255, 255, 255, 0.07);
+  --glass-top: rgba(255, 255, 255, 0.2);
+  --glass-bottom: rgba(255, 255, 255, 0.06);
+  --glass-rim-a: rgba(255, 255, 255, 0.5);
+  --glass-rim-b: rgba(255, 255, 255, 0.2);
+  --glass-sheen: rgba(255, 255, 255, 0.09);
+  --glass-shadow: rgba(0, 0, 0, 0.6);
+  --glass-shadow-2: rgba(0, 0, 0, 0.4);
+  --glass-brightness: 1.12;
+  --glass-pill: rgba(0, 0, 0, 0.32);
+  --scrim: rgba(0, 0, 0, 0.5);
+
+  /* WhatsApp (oscuro): los valores del iPhone */
+  --wa-bg: #0b0b0c;
+  --wa-field: #1c1c1e;
+  --wa-text: #f5f5f5;
+  --wa-text-2: #9a9a9f;
+  --wa-text-3: #6b6b70;
+  --wa-divider: rgba(84, 84, 88, 0.48);
+  --wa-accent: #21c063;
+  --wa-accent-strong: #25d366;
+  --wa-on-accent: #0b0b0b;
+  --wa-chip-on-bg: #103529;
+  --wa-chip-on-text: #d1f7dd;
+  --wa-chip-border: rgba(255, 255, 255, 0.14);
+  --wa-out: #144d37;
+  --wa-in: #242626;
+  --wa-bubble-text: #e9edef;
+  --wa-meta-out: rgba(233, 237, 239, 0.7);
+  --wa-meta-in: #9a9a9f;
+  --wa-tick: #53bdeb;
+  --wa-date-chip: rgba(28, 28, 30, 0.92);
+  --wa-wallpaper-base: #0b0b0b;
+  --wa-wallpaper-opacity: 1;
+  --wa-selected: rgba(255, 255, 255, 0.09);
+}
+
+@theme inline {
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Helvetica Neue", var(--font-inter), "Segoe UI", Roboto, system-ui, sans-serif;
+  --font-rounded: ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, "SF Pro Display", var(--font-inter), system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-ink-4: var(--ink-4);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-fill: var(--fill);
+  --color-fill-2: var(--fill-2);
+  --color-fill-3: var(--fill-3);
+  --color-fill-4: var(--fill-4);
+  --color-tint: var(--tint);
+  --color-on-tint: var(--on-tint);
+  --color-sys-blue: var(--blue);
+  --color-sys-green: var(--green);
+  --color-sys-red: var(--red);
+  --color-sys-orange: var(--orange);
+  --color-sys-yellow: var(--yellow);
+  --color-sys-mint: var(--mint);
+  --color-sys-teal: var(--teal);
+  --color-sys-cyan: var(--cyan);
+  --color-sys-indigo: var(--indigo);
+  --color-sys-purple: var(--purple);
+  --color-sys-pink: var(--pink);
+  --color-sys-brown: var(--brown);
+  --color-sys-gray: var(--gray);
+  --color-wa-bg: var(--wa-bg);
+  --color-wa-field: var(--wa-field);
+  --color-wa-text: var(--wa-text);
+  --color-wa-text-2: var(--wa-text-2);
+  --color-wa-text-3: var(--wa-text-3);
+  --color-wa-divider: var(--wa-divider);
+  --color-wa-accent: var(--wa-accent);
+  --color-wa-on-accent: var(--wa-on-accent);
+  --color-wa-tick: var(--wa-tick);
+
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-ios: cubic-bezier(0.32, 0.72, 0, 1);
+
+  --animate-shimmer: shimmer 1.6s linear infinite;
+  --animate-rise: rise 0.5s var(--ease-out) both;
+  --animate-pop: pop 0.32s var(--ease-out) both;
+  --animate-fade: fade 0.24s ease both;
+  --animate-spin-fast: spin 0.7s linear infinite;
+  --animate-breathe: breathe 2.4s ease-in-out infinite;
+}
+
+/* ── Base ─────────────────────────────────────────────────────────────────── */
+@layer base {
+  html {
+    height: 100%;
+    background: var(--canvas);
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior-y: none;
+  }
+  body {
+    min-height: 100%;
+    background: var(--canvas);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 17px;
+    line-height: 22px;
+    letter-spacing: -0.012em;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    font-synthesis: none;
+  }
+  @media (min-width: 1024px) {
+    body {
+      font-size: 15px;
+      line-height: 20px;
+      letter-spacing: -0.008em;
+    }
+  }
+  ::selection {
+    background: color-mix(in srgb, var(--tint) 28%, transparent);
+  }
+  button,
+  [role="button"],
+  a,
+  summary,
+  label {
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+  }
+  button {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: default;
+  }
+  input,
+  textarea,
+  select {
+    font: inherit;
+    letter-spacing: inherit;
+    color: inherit;
+  }
+  /* iOS hace zoom al enfocar un campo con letra de menos de 16 px. */
+  @media (max-width: 1023px) {
+    input,
+    textarea,
+    select {
+      font-size: 16px;
+    }
+  }
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--ink-3);
+  }
+  :focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--tint) 70%, transparent);
+    outline-offset: 2px;
+  }
+  /* Barras de scroll finas en la compu; en el celular no hay. */
+  @media (hover: hover) and (pointer: fine) {
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: var(--ink-4) transparent;
+    }
+  }
+  img,
+  svg {
+    -webkit-user-drag: none;
+  }
+}
+
+/* ── Tipografía de iOS ────────────────────────────────────────────────────── */
+@utility t-large {
+  font-size: 34px;
+  line-height: 41px;
+  font-weight: 700;
+  letter-spacing: -0.022em;
+}
+@utility t-title1 {
+  font-size: 28px;
+  line-height: 34px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+@utility t-title2 {
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 700;
+  letter-spacing: -0.018em;
+}
+@utility t-title3 {
+  font-size: 20px;
+  line-height: 25px;
+  font-weight: 600;
+  letter-spacing: -0.016em;
+}
+@utility t-headline {
+  font-size: 17px;
+  line-height: 22px;
+  font-weight: 600;
+  letter-spacing: -0.014em;
+}
+@utility t-body {
+  font-size: 17px;
+  line-height: 22px;
+  letter-spacing: -0.012em;
+}
+@utility t-callout {
+  font-size: 16px;
+  line-height: 21px;
+  letter-spacing: -0.01em;
+}
+@utility t-subhead {
+  font-size: 15px;
+  line-height: 20px;
+  letter-spacing: -0.008em;
+}
+@utility t-footnote {
+  font-size: 13px;
+  line-height: 18px;
+  letter-spacing: -0.004em;
+}
+@utility t-caption {
+  font-size: 12px;
+  line-height: 16px;
+  letter-spacing: 0;
+}
+@utility t-caption2 {
+  font-size: 11px;
+  line-height: 13px;
+  letter-spacing: 0.01em;
+}
+@utility t-section {
+  font-size: 13px;
+  line-height: 16px;
+  font-weight: 400;
+  letter-spacing: -0.004em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+@utility nums {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+@utility pressable {
+  transition: transform 0.16s var(--ease-out), opacity 0.16s var(--ease-out), background-color 0.16s ease;
+  &:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+}
+@utility safe-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+@utility safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* ── Liquid Glass ─────────────────────────────────────────────────────────────
+   El material de la capa de navegación. Tres ingredientes, como en iOS 26:
+   1. deja ver el fondo, suavizado y con más color (blur bajo + saturación);
+   2. un aro de luz en el borde, más fuerte arriba a la izquierda y abajo a la
+      derecha (la luz viene de arriba);
+   3. se despega del contenido con una sombra ancha y suave.
+   Los pseudo-elementos van con z-index −1 dentro de un contexto aislado: quedan
+   sobre el fondo del vidrio y debajo de su contenido. */
+@layer components {
+  .glass {
+    --g-blur: 14px;
+    position: relative;
+    isolation: isolate;
+    background: var(--glass-bg);
+    -webkit-backdrop-filter: blur(var(--g-blur)) saturate(180%) brightness(var(--glass-brightness));
+    backdrop-filter: blur(var(--g-blur)) saturate(180%) brightness(var(--glass-brightness));
+    box-shadow:
+      inset 0 0 0 0.5px var(--glass-stroke),
+      inset 0 1px 0 0 var(--glass-top),
+      inset 0 -1px 0 0 var(--glass-bottom),
+      0 12px 36px -10px var(--glass-shadow),
+      0 3px 8px -3px var(--glass-shadow-2);
+  }
+  .glass::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    padding: 1px;
+    background: linear-gradient(
+      135deg,
+      var(--glass-rim-a) 0%,
+      transparent 26%,
+      transparent 70%,
+      var(--glass-rim-b) 100%
+    );
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+    pointer-events: none;
+  }
+  .glass::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background: radial-gradient(130% 90% at 50% -30%, var(--glass-sheen), transparent 62%);
+    pointer-events: none;
+  }
+  /* Más transparente: botones chicos y el lente. */
+  .glass-clear {
+    --g-blur: 8px;
+    background: var(--glass-bg-clear);
+  }
+  /* Más esmerilado: hojas y menús, donde hay texto encima. */
+  .glass-thick {
+    --g-blur: 34px;
+    background: color-mix(in srgb, var(--surface) 78%, transparent);
+  }
+  /* Vidrio teñido con el color de acento (el «+» verde de WhatsApp). */
+  .glass-tinted {
+    --glass-tint: var(--tint);
+    background: color-mix(in srgb, var(--glass-tint) 86%, transparent);
+    -webkit-backdrop-filter: blur(16px) saturate(180%);
+    backdrop-filter: blur(16px) saturate(180%);
+    color: var(--on-tint);
+    box-shadow:
+      inset 0 0 0 0.5px rgba(255, 255, 255, 0.18),
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.42),
+      inset 0 -1px 0 0 rgba(0, 0, 0, 0.1),
+      0 10px 26px -8px color-mix(in srgb, var(--glass-tint) 62%, transparent),
+      0 2px 6px -2px rgba(0, 0, 0, 0.22);
+  }
+
+  /* Un botón redondo de vidrio (los de arriba en WhatsApp). */
+  .glass-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 999px;
+    color: var(--ink);
+    transition: transform 0.18s var(--ease-out), background-color 0.2s ease;
+  }
+  .glass-btn:active {
+    transform: scale(0.92);
+  }
+  @media (min-width: 1024px) {
+    .glass-btn {
+      width: 36px;
+      height: 36px;
+    }
+  }
+
+  /* Tarjeta sólida de contenido. */
+  .card {
+    background: var(--surface);
+    border-radius: 22px;
+  }
+  [data-theme="light"] .card {
+    box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.04), 0 1px 2px rgba(0, 0, 0, 0.03);
+  }
+
+  /* Lista agrupada (Ajustes de iOS): filas con separador desde el texto. */
+  .rows > * + * {
+    position: relative;
+  }
+  .rows > * + *::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: var(--row-inset, 16px);
+    height: 0.5px;
+    background: var(--line-strong);
+    pointer-events: none;
+  }
+  @media (min-resolution: 2dppx) {
+    .rows > * + *::before {
+      background: var(--line);
+      height: 1px;
+      transform: scaleY(0.5);
+      transform-origin: top;
+      background: var(--line-strong);
+    }
+  }
+
+  /* Borde difuso de scroll: el contenido se desvanece bajo la barra de arriba. */
+  .scroll-edge-top {
+    background: linear-gradient(
+      to bottom,
+      var(--edge-color, var(--canvas)) 0%,
+      color-mix(in srgb, var(--edge-color, var(--canvas)) 86%, transparent) 42%,
+      transparent 100%
+    );
+  }
+  .scroll-edge-blur {
+    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(14px);
+    -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 45%, transparent 100%);
+    mask-image: linear-gradient(to bottom, #000 0%, #000 45%, transparent 100%);
+  }
+
+  /* Esqueleto de carga. */
+  .skeleton {
+    border-radius: 10px;
+    background: linear-gradient(90deg, var(--fill-3) 25%, var(--fill-4) 37%, var(--fill-3) 63%) 0 0 / 400% 100%;
+    animation: shimmer 1.6s linear infinite;
+  }
+
+  /* Fondo de luces detrás de Inicio: le da al vidrio algo que refractar. */
+  .aurora {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  .aurora::before,
+  .aurora::after {
+    content: "";
+    position: absolute;
+    border-radius: 50%;
+    filter: blur(70px);
+    opacity: 0.5;
+  }
+  .aurora::before {
+    top: -120px;
+    left: -60px;
+    width: 420px;
+    height: 360px;
+    background: radial-gradient(circle, color-mix(in srgb, var(--tint) 70%, transparent), transparent 68%);
+    animation: drift 18s ease-in-out infinite alternate;
+  }
+  .aurora::after {
+    top: -90px;
+    right: -100px;
+    width: 460px;
+    height: 380px;
+    background: radial-gradient(circle, color-mix(in srgb, var(--green) 55%, transparent), transparent 68%);
+    animation: drift 22s ease-in-out infinite alternate-reverse;
+  }
+  [data-theme="light"] .aurora::before,
+  [data-theme="light"] .aurora::after {
+    opacity: 0.3;
+  }
+}
+
+/* ── Barra inferior con lente (ver components/shell/tab-bar.tsx) ───────────── */
+@layer components {
+  .tabbar {
+    --g-blur: 12px;
+    position: relative;
+    height: var(--tabbar-h);
+    border-radius: 999px;
+    padding: 4px;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+  .tabbar-track {
+    position: relative;
+    height: 100%;
+  }
+  .tabbar-row {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+  }
+  /* La fila de base se «agujerea» donde está la pastilla: ahí se ve su copia. */
+  .tabbar-row[data-layer="base"] {
+    -webkit-mask-image: linear-gradient(
+      90deg,
+      #000 calc(var(--px, -999px) - var(--pw, 0px) - 1px),
+      transparent calc(var(--px, -999px) - var(--pw, 0px)),
+      transparent calc(var(--px, -999px) + var(--pw, 0px)),
+      #000 calc(var(--px, -999px) + var(--pw, 0px) + 1px)
+    );
+    mask-image: linear-gradient(
+      90deg,
+      #000 calc(var(--px, -999px) - var(--pw, 0px) - 1px),
+      transparent calc(var(--px, -999px) - var(--pw, 0px)),
+      transparent calc(var(--px, -999px) + var(--pw, 0px)),
+      #000 calc(var(--px, -999px) + var(--pw, 0px) + 1px)
+    );
+  }
+  .tabbar-item {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    min-width: 0;
+    height: 100%;
+    color: var(--ink);
+    font-size: 10px;
+    line-height: 12px;
+    font-weight: 500;
+    letter-spacing: 0.01em;
+  }
+  .tabbar-item[data-on] {
+    color: var(--tab-tint, var(--tint));
+    font-weight: 600;
+  }
+  .tabbar-item > span {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .tabbar-pill {
+    position: absolute;
+    top: 0;
+    left: 0;
+    height: 100%;
+    border-radius: 999px;
+    will-change: transform;
+  }
+  .tabbar-pill-clip {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    border-radius: inherit;
+  }
+  /* En reposo: una pastilla apenas más oscura. Apretada: un lente de vidrio. */
+  .tabbar-pill-glass {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: var(--glass-pill);
+    box-shadow: inset 0 0 0 0.5px var(--glass-stroke);
+    transition: background-color 0.24s ease, box-shadow 0.24s ease;
+    pointer-events: none;
+  }
+  .tabbar[data-lens] .tabbar-pill-glass {
+    background: radial-gradient(120% 120% at 50% 0%, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.03) 60%);
+    box-shadow:
+      inset 0 0 0 0.75px rgba(255, 255, 255, 0.34),
+      inset 2.5px 2.5px 3px -1.5px rgba(255, 255, 255, 0.7),
+      inset -2.5px -2.5px 3px -1.5px rgba(255, 255, 255, 0.45),
+      inset 0 0 14px 0 rgba(255, 255, 255, 0.1),
+      inset 3px 0 5px -3px rgba(255, 60, 120, 0.4),
+      inset -3px 0 5px -3px rgba(40, 190, 255, 0.4),
+      0 10px 26px -6px rgba(0, 0, 0, 0.45),
+      0 2px 6px rgba(0, 0, 0, 0.2);
+  }
+  [data-theme="light"] .tabbar[data-lens] .tabbar-pill-glass {
+    background: radial-gradient(120% 120% at 50% 0%, rgba(255, 255, 255, 0.75), rgba(255, 255, 255, 0.28) 60%);
+    box-shadow:
+      inset 0 0 0 0.75px rgba(255, 255, 255, 0.9),
+      inset 2.5px 2.5px 3px -1.5px rgba(255, 255, 255, 1),
+      inset -2.5px -2.5px 3px -1.5px rgba(255, 255, 255, 0.8),
+      inset 3px 0 5px -3px rgba(255, 60, 120, 0.3),
+      inset -3px 0 5px -3px rgba(40, 190, 255, 0.3),
+      0 10px 26px -6px rgba(0, 0, 0, 0.22),
+      0 2px 6px rgba(0, 0, 0, 0.1);
+  }
+  .tabbar-badge {
+    position: absolute;
+    top: 5px;
+    left: calc(50% + 6px);
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: var(--badge, var(--red));
+    color: var(--badge-ink, #fff);
+    font-size: 11px;
+    line-height: 18px;
+    font-weight: 600;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* ── Chat (igual a WhatsApp): burbujas, colita, hora y tildes ─────────────── */
+@layer components {
+  .wa-wallpaper {
+    background-color: var(--wa-wallpaper-base);
+  }
+  .wa-wallpaper::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-image: url("/chat-wallpaper-dark.webp");
+    background-repeat: repeat;
+    background-size: 412px auto;
+    background-position: center top;
+    opacity: var(--wa-wallpaper-opacity);
+    pointer-events: none;
+  }
+  [data-theme="light"] .wa-wallpaper::before {
+    filter: invert(1) hue-rotate(180deg) brightness(0.9) sepia(0.25);
+    mix-blend-mode: multiply;
+  }
+  .wa-bubble {
+    position: relative;
+    isolation: isolate;
+    max-width: min(80%, 34rem);
+    border-radius: 16px;
+    padding: 6px 10px 7px;
+    font-size: 16px;
+    line-height: 21px;
+    letter-spacing: -0.01em;
+    color: var(--wa-bubble-text);
+    overflow-wrap: anywhere;
+    box-shadow: 0 1px 0.5px rgba(0, 0, 0, 0.13);
+  }
+  @media (min-width: 1024px) {
+    .wa-bubble {
+      border-radius: 12px;
+      font-size: 14.5px;
+      line-height: 19px;
+    }
+  }
+  .wa-bubble-out,
+  .wa-fill-out {
+    background-color: var(--wa-out);
+  }
+  .wa-bubble-in,
+  .wa-fill-in {
+    background-color: var(--wa-in);
+  }
+  .wa-bubble-out {
+    border-bottom-right-radius: 4px;
+  }
+  .wa-bubble-in {
+    border-bottom-left-radius: 4px;
+  }
+  .wa-bubble-out::after,
+  .wa-bubble-in::after {
+    content: "";
+    position: absolute;
+    bottom: 0;
+    z-index: -1;
+    width: 9px;
+    height: 17px;
+    background-color: inherit;
+    -webkit-mask-repeat: no-repeat;
+    mask-repeat: no-repeat;
+    -webkit-mask-size: 100% 100%;
+    mask-size: 100% 100%;
+  }
+  .wa-bubble-out::after {
+    right: -8px;
+    -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 17' preserveAspectRatio='none'%3E%3Cpath d='M0 0H1C1 7 2.6 12.8 8.3 16.4C8.7 16.65 8.55 17 8.1 17H0Z'/%3E%3C/svg%3E");
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 17' preserveAspectRatio='none'%3E%3Cpath d='M0 0H1C1 7 2.6 12.8 8.3 16.4C8.7 16.65 8.55 17 8.1 17H0Z'/%3E%3C/svg%3E");
+  }
+  .wa-bubble-in::after {
+    left: -8px;
+    -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 17' preserveAspectRatio='none'%3E%3Cpath d='M9 0H8C8 7 6.4 12.8 0.7 16.4C0.3 16.65 0.45 17 0.9 17H9Z'/%3E%3C/svg%3E");
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 17' preserveAspectRatio='none'%3E%3Cpath d='M9 0H8C8 7 6.4 12.8 0.7 16.4C0.3 16.65 0.45 17 0.9 17H9Z'/%3E%3C/svg%3E");
+  }
+  /* La hora flota al final del texto; el espaciador le reserva el lugar. */
+  .wa-meta {
+    position: absolute;
+    right: -3px;
+    bottom: -3px;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-size: 11px;
+    line-height: 15px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+  .wa-meta-out {
+    color: var(--wa-meta-out);
+  }
+  .wa-meta-in {
+    color: var(--wa-meta-in);
+  }
+  .wa-spacer {
+    display: inline-block;
+    padding-left: 6px;
+    font-size: 11px;
+    line-height: 0;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    visibility: hidden;
+    user-select: none;
+  }
+  .wa-spacer::after {
+    content: attr(data-hora);
+  }
+  .wa-spacer-out {
+    padding-right: 19px;
+  }
+  .wa-date-chip {
+    border-radius: 999px;
+    background: var(--wa-date-chip);
+    padding: 3px 12px;
+    font-size: 12.5px;
+    line-height: 18px;
+    font-weight: 500;
+    color: var(--wa-text-2);
+    box-shadow: 0 1px 0.5px rgba(0, 0, 0, 0.1);
+  }
+
+  /* ── Por responder: el mazo de tarjetas ──────────────────────────────────── */
+  .pr-mazo {
+    --pr-avance: 0;
+  }
+  .pr-carta {
+    will-change: transform;
+    transform-origin: 50% 110%;
+  }
+  .pr-carta[data-posicion="1"] {
+    transform: translate3d(0, calc(14px * (1 - var(--pr-avance))), 0) scale(calc(0.955 + 0.045 * var(--pr-avance)));
+    opacity: calc(0.6 + 0.4 * var(--pr-avance));
+  }
+  .pr-carta[data-posicion="2"] {
+    transform: translate3d(0, calc(14px + 14px * (1 - var(--pr-avance))), 0)
+      scale(calc(0.91 + 0.045 * var(--pr-avance)));
+    opacity: calc(0.3 + 0.3 * var(--pr-avance));
+  }
+  .pr-mazo[data-soltando] .pr-carta:not([data-posicion="0"]) {
+    transition: transform 0.36s var(--ease-out), opacity 0.36s var(--ease-out);
+  }
+  .pr-sello {
+    position: absolute;
+    top: 96px;
+    z-index: 40;
+    padding: 6px 14px;
+    border: 3px solid currentColor;
+    border-radius: 12px;
+    font-size: 26px;
+    line-height: 30px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    pointer-events: none;
+  }
+  .pr-sello-der {
+    left: 22px;
+    color: var(--wa-accent-strong);
+    opacity: var(--pr-der, 0);
+    transform: rotate(-12deg) scale(calc(0.86 + 0.14 * var(--pr-der, 0)));
+  }
+  .pr-sello-izq {
+    right: 22px;
+    color: var(--ink-2);
+    opacity: var(--pr-izq, 0);
+    transform: rotate(12deg) scale(calc(0.86 + 0.14 * var(--pr-izq, 0)));
+  }
+  .pr-borrador-vivo {
+    animation: breathe 2.4s ease-in-out infinite;
+  }
+  .pr-cursor {
+    display: inline-block;
+    width: 2px;
+    height: 1.05em;
+    margin-left: 2px;
+    vertical-align: -0.16em;
+    border-radius: 1px;
+    background: currentColor;
+    animation: blink 1s steps(2, start) infinite;
+  }
+}
+
+/* ── Animaciones ──────────────────────────────────────────────────────────── */
+@keyframes shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes blink {
+  to {
+    visibility: hidden;
+  }
+}
+@keyframes breathe {
+  0%,
+  100% {
+    box-shadow: 0 12px 32px -14px color-mix(in srgb, var(--wa-accent) 55%, transparent);
+  }
+  50% {
+    box-shadow: 0 12px 38px -8px color-mix(in srgb, var(--wa-accent) 80%, transparent);
+  }
+}
+@keyframes drift {
+  from {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    transform: translate3d(40px, 24px, 0) scale(1.12);
+  }
+}
+@keyframes sheet-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes pulse-dot {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.8);
+  }
+}
+
+/* Entrada escalonada: cada hijo sube 40 ms después del anterior (hasta 10). */
+.stagger > * {
+  animation: rise 0.46s var(--ease-out) both;
+}
+.stagger > *:nth-child(2) { animation-delay: 40ms; }
+.stagger > *:nth-child(3) { animation-delay: 80ms; }
+.stagger > *:nth-child(4) { animation-delay: 120ms; }
+.stagger > *:nth-child(5) { animation-delay: 160ms; }
+.stagger > *:nth-child(6) { animation-delay: 200ms; }
+.stagger > *:nth-child(7) { animation-delay: 240ms; }
+.stagger > *:nth-child(8) { animation-delay: 280ms; }
+.stagger > *:nth-child(9) { animation-delay: 320ms; }
+.stagger > *:nth-child(n + 10) { animation-delay: 360ms; }
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+  .stagger > *,
+  .aurora::before,
+  .aurora::after {
+    animation: none;
+  }
+}
+
+/* Sonner: los avisos como pastillas de vidrio. */
+[data-sonner-toaster] [data-sonner-toast] {
+  font-family: var(--font-sans);
+  border-radius: 22px !important;
+  border: 0 !important;
+  padding: 12px 16px !important;
+  background: color-mix(in srgb, var(--surface) 82%, transparent) !important;
+  color: var(--ink) !important;
+  -webkit-backdrop-filter: blur(30px) saturate(180%);
+  backdrop-filter: blur(30px) saturate(180%);
+  box-shadow:
+    inset 0 0 0 0.5px var(--glass-stroke),
+    inset 0 1px 0 0 var(--glass-top),
+    0 14px 40px -10px var(--glass-shadow) !important;
+  font-size: 15px !important;
+}
+[data-sonner-toaster] [data-sonner-toast] [data-description] {
+  color: var(--ink-2) !important;
+}
