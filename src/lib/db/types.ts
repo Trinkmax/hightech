@@ -1,5 +1,6 @@
 // Los tipos de las filas de `fonos` que usa la app (ver supabase/migrations).
 
+import type { FollowUpSettings } from '@/lib/chats/followups'
 import type { PricingSettings } from '@/lib/domain/pricing'
 
 export type Role = 'owner' | 'admin' | 'seller'
@@ -45,6 +46,7 @@ export interface OrgSettings {
   pricing?: PricingSettings
   business?: BusinessSettings
   ai?: AiSettings
+  followups?: FollowUpSettings
 }
 
 export interface Org {

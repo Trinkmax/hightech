@@ -152,7 +152,12 @@ class FakeDb {
 
   // ── Lo que en la base hacen los disparadores ──────────────────────────────
   afterInsert(table: string, row: Row) {
+    if (table === 'sales') {
+      for (const f of this.liveFollowUps((c) => c.contact_id === row.contact_id || c.id === row.conversation_id)) this.endFollowUp(f, 'won', 'Compró')
+      return
+    }
     if (table !== 'messages') return
+    this.followUpOnMessage(row)
     const c = this.t.conversations.find((x) => x.id === row.conversation_id)
     if (!c) return
     if (c.last_message_at && Date.parse(c.last_message_at) > Date.parse(row.created_at)) return
@@ -174,6 +179,42 @@ class FakeDb {
     this.emit('conversations', 'UPDATE', c, old)
   }
 
+  // Los seguimientos, igual que los disparadores de fonos_12_seguimientos.
+  private liveFollowUps(match: (c: Row) => boolean): Row[] {
+    return this.t.follow_ups.filter((f) => {
+      const c = ['active', 'paused'].includes(f.status) && this.t.conversations.find((x) => x.id === f.conversation_id)
+      return !!c && match(c)
+    })
+  }
+  private endFollowUp(f: Row, status: string, reason: string) {
+    Object.assign(f, { status, reason, ended_at: nowIso(), claimed_at: null })
+    this.emit('follow_ups', 'UPDATE', f)
+  }
+  private followUpOnMessage(m: Row) {
+    if (m.type === 'system' || m.sender === 'system' || Date.parse(m.created_at) < Date.now() - 86_400_000) return
+    const f = this.liveFollowUps((c) => c.id === m.conversation_id)[0]
+    if (m.direction === 'inbound') {
+      if (f) this.endFollowUp(f, f.touches > 0 ? 'replied' : 'stopped', 'Contestó')
+      return
+    }
+    if (f && f.claimed_at && Date.parse(f.claimed_at) > Date.now() - 300_000) {
+      Object.assign(f, { touches: f.touches + 1, last_touch_at: m.created_at, last_touch_message_id: m.id, claimed_at: null, next_at: null })
+      this.emit('follow_ups', 'UPDATE', f)
+      return
+    }
+    if (!['user', 'ai'].includes(m.sender)) return
+    if (f) {
+      Object.assign(f, { anchor_message_id: m.id, anchor_at: m.created_at })
+      this.emit('follow_ups', 'UPDATE', f)
+      return
+    }
+    const c = this.t.conversations.find((x) => x.id === m.conversation_id)
+    const org = this.t.organizations.find((o) => o.id === m.org_id)
+    if (c?.kind === 'customer' && !c.archived && c.last_inbound_at && org?.settings?.followups?.enabled) {
+      this.insert('follow_ups', { org_id: m.org_id, conversation_id: c.id, anchor_message_id: m.id, anchor_at: m.created_at })
+    }
+  }
+
   insert(table: string, payload: Row | Row[]): Row[] {
     const t = this.t as unknown as Record<string, Row[]>
     t[table] ??= []
@@ -193,6 +234,9 @@ class FakeDb {
 }
 
 const DEFAULTS: Record<string, Row> = {
+  follow_ups: {
+    status: 'active', step: 0, touches: 0, last_touch_at: null, last_touch_message_id: null, next_at: null, claimed_at: null, reason: null, ended_at: null, updated_at: null,
+  },
   messages: { type: 'text', status: 'sent', sender: 'user', body: null, media_url: null, media_meta: null, error: null },
   conversations: {
     kind: 'customer', status: 'open', unread_count: 0, pinned: false, archived: false, muted: false, last_message_at: null,
@@ -616,6 +660,60 @@ function rpc(db: FakeDb, name: string, a: Row): { data: any; error: any } {
             }
           }),
       )
+    case 'follow_ups_board':
+      return ok(
+        t.follow_ups
+          .filter((f) => f.org_id === a.p_org && ['active', 'paused'].includes(f.status))
+          .sort((x, y) => Date.parse(x.anchor_at) - Date.parse(y.anchor_at))
+          .map((f) => {
+            const c = t.conversations.find((x) => x.id === f.conversation_id)!
+            const ct = t.contacts.find((x) => x.id === c.contact_id) ?? {}
+            const sales = t.sales.filter((s) => s.contact_id === c.contact_id && s.status === 'completed')
+            return {
+              id: f.id, conversation_id: f.conversation_id, status: f.status, step: f.step, touches: f.touches, anchor_at: f.anchor_at,
+              last_touch_at: f.last_touch_at, next_at: f.next_at, created_at: f.created_at,
+              conversation: {
+                id: c.id, platform: c.platform, kind: c.kind, archived: c.archived, waiting_since: null, last_inbound_at: c.last_inbound_at, snoozed_until: null,
+                intent: c.intent, summary: c.summary, unread_count: c.unread_count, draft: null, channel_id: c.channel_id ?? null, ai_mode: c.ai_mode ?? null,
+                contact: { id: ct.id, name: ct.name, phone: ct.phone, ig_username: ct.ig_username, avatar_url: ct.avatar_url },
+                tags: t.conversation_tags.filter((x) => x.conversation_id === c.id).map((x) => t.tags.find((g) => g.id === x.tag_id)).filter(Boolean),
+                purchases: sales.length, spent_usd: sales.reduce((s, x) => s + Number(x.total_usd), 0),
+                thread: t.messages.filter((m) => m.conversation_id === c.id).sort((x, y) => Date.parse(x.created_at) - Date.parse(y.created_at)).slice(-14),
+              },
+            }
+          }),
+      )
+    case 'follow_up_stats': {
+      const since = Date.now() - Number(a.p_days ?? 30) * 86_400_000
+      const rows = t.follow_ups.filter((f) => f.org_id === a.p_org && f.touches > 0 && f.last_touch_at && Date.parse(f.last_touch_at) > since)
+      const won = rows.filter((f) => f.status === 'won')
+      return ok({
+        people: rows.length, touches: rows.reduce((s, f) => s + f.touches, 0), replied: rows.filter((f) => ['replied', 'won'].includes(f.status)).length,
+        won: won.length, won_usd: won.reduce((s, f) => s + Number(f.usd ?? 0), 0),
+      })
+    }
+    case 'claim_follow_up':
+    case 'touch_by_hand': {
+      const f = t.follow_ups.find((x) => x.id === a.p_id && x.step === a.p_step && x.status === 'active')
+      if (!f) return ok(false)
+      if (name === 'claim_follow_up') Object.assign(f, { step: f.step + 1, claimed_at: nowIso() })
+      else Object.assign(f, { step: f.step + 1, touches: f.touches + 1, last_touch_at: nowIso(), next_at: null })
+      db.emit('follow_ups', 'UPDATE', f)
+      return ok(true)
+    }
+    case 'plan_follow_up': {
+      const c = t.conversations.find((x) => x.id === a.p_conversation && x.kind === 'customer')
+      if (!c) return fail('No encontramos ese chat')
+      if (a.p_at && Date.parse(a.p_at) < Date.now() - 60_000) return fail('Elegí un momento que todavía no pasó')
+      const live = t.follow_ups.find((f) => f.conversation_id === c.id && ['active', 'paused'].includes(f.status))
+      if (live) {
+        Object.assign(live, { status: 'active', next_at: a.p_at ?? null })
+        db.emit('follow_ups', 'UPDATE', live)
+        return ok(live.id)
+      }
+      const sent = t.messages.filter((m) => m.conversation_id === c.id && m.direction === 'outbound').at(-1)
+      return ok(db.insert('follow_ups', { org_id: c.org_id, conversation_id: c.id, anchor_message_id: sent?.id ?? null, anchor_at: sent?.created_at ?? nowIso(), next_at: a.p_at ?? null })[0].id)
+    }
     case 'secrets_status':
       return ok([])
     case 'set_secret':

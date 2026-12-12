@@ -3,6 +3,8 @@
 // borrador de respuesta (por reglas, «escrito» letra a letra como el de la IA),
 // interpretar una lista y etiquetar. Nada sale de la pestaña.
 
+import { followUpConfig, productIn, touchText } from '@/lib/chats/followups'
+import { nombreDePila } from '@/lib/chats/pending'
 import { buildCatalog } from '@/lib/domain/catalog'
 import { parsePriceList } from '@/lib/domain/price-list-parser'
 import { quickClassify, suggestReply } from '@/lib/domain/quick-draft'
@@ -122,6 +124,29 @@ export async function demoFunction(name: string, body: Record<string, any>, sign
       }
       return json({ ...res, summary: texts.at(-1)?.slice(0, 120) ?? '' })
     }
+  }
+
+  if (name === 'fonos-followup') {
+    const f = db.t.follow_ups.find((x) => x.id === body.id && x.status === 'active')
+    const conv = f && db.t.conversations.find((c) => c.id === f.conversation_id)
+    if (!f || !conv) return json({ code: 'no_encontrada', message: 'No encontramos ese seguimiento.' }, 404)
+    const org = db.t.organizations.find((o) => o.id === f.org_id)!
+    const contact = db.t.contacts.find((c) => c.id === conv.contact_id)
+    const sent = db.t.messages.filter((m) => m.conversation_id === conv.id && m.direction === 'outbound').map((m) => m.body as string | null).reverse()
+    if (body.action === 'draft') {
+      await new Promise((r) => setTimeout(r, 700))
+      const step = followUpConfig(org.settings.followups).steps[f.step]
+      return json({
+        ok: true, send: true, origin: 'ia',
+        text: touchText({ goal: step?.goal ?? 'seen', text: step?.text, firstName: nombreDePila(contact?.name), product: productIn(...sent, conv.summary), seed: `${f.id}${f.step}${body.previous ?? ''}` }),
+      })
+    }
+    if (body.action === 'send') {
+      if (f.step !== body.step) return json({ code: 'invalido', message: 'Ese toque ya salió o se cortó.' }, 400)
+      Object.assign(f, { step: f.step + 1, claimed_at: new Date().toISOString() })
+      return demoFunction('fonos-send', { conversation_id: conv.id, body: body.text })
+    }
+    return json({ ok: true, orgs: 1, sent: 0, closed: 0, skipped: 0 })
   }
 
   if (name === 'fonos-tick') {

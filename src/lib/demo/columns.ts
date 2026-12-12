@@ -12,6 +12,7 @@ export const COLUMNS: Record<string, readonly string[]> = {
   contacts: ['id', 'org_id', 'name', 'phone', 'wa_id', 'ig_id', 'ig_username', 'email', 'avatar_url', 'notes', 'kind', 'created_at', 'updated_at'],
   conversation_tags: ['conversation_id', 'tag_id', 'org_id', 'source', 'created_at'],
   conversations: ['id', 'org_id', 'channel_id', 'contact_id', 'platform', 'kind', 'supplier_id', 'title', 'status', 'unread_count', 'pinned', 'archived', 'muted', 'last_message_at', 'last_message_preview', 'last_message_dir', 'last_message_type', 'last_message_status', 'last_inbound_at', 'waiting_since', 'snoozed_until', 'assigned_to', 'ai_mode', 'intent', 'summary', 'created_at', 'updated_at'],
+  follow_ups: ['id', 'org_id', 'conversation_id', 'status', 'anchor_message_id', 'anchor_at', 'step', 'touches', 'last_touch_at', 'last_touch_message_id', 'next_at', 'claimed_at', 'reason', 'ended_at', 'created_at', 'updated_at'],
   fx_readings: ['id', 'source', 'kind', 'region', 'buy', 'sell', 'quoted_at', 'captured_at'],
   fx_sync: ['id', 'checked_at', 'ok', 'readings', 'message'],
   memberships: ['org_id', 'user_id', 'role', 'display_name', 'email', 'created_at'],

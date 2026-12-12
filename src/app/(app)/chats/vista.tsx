@@ -16,6 +16,7 @@ import { useHideTabBar } from '@/lib/app/shell-store'
 import { useUrlState, useVisualViewport } from '@/lib/app/url'
 import { useConversation, usePending } from '@/lib/data/chats'
 import { qk, useConversations } from '@/lib/data/core'
+import { useFollowUps } from '@/lib/data/followups'
 import { errorMessage, supabase } from '@/lib/supabase/client'
 import { Button } from '@/components/ui/button'
 import { Field, Input } from '@/components/ui/field'
@@ -94,6 +95,7 @@ export default function ChatsPage() {
   const { params, push, replace, back } = useUrlState()
   const { data: conversations = [], isPending } = useConversations()
   const { pilas, now, loading: pendingLoading } = usePending()
+  const { list: followUps, ready: toques } = useFollowUps()
   const [infoOpen, setInfoOpen] = useState(true)
   const [newChat, setNewChat] = useState(false)
   const [mobileInfo, setMobileInfo] = useState(false)
@@ -121,6 +123,8 @@ export default function ChatsPage() {
   const list = (
     <ChatList
       conversations={conversations}
+      followUps={followUps}
+      toques={toques.length}
       loading={isPending}
       selectedId={selectedId}
       pilas={pilas}
@@ -141,7 +145,7 @@ export default function ChatsPage() {
             {conversation ? (
               <Thread key={conversation.id} conversation={conversation} onBack={close} onToggleInfo={() => setInfoOpen((v) => !v)} infoOpen={infoOpen} onSell={sell} />
             ) : deck ? (
-              <PorResponder pilas={pilas} ahora={now} loading={pendingLoading} onVolver={close} onAbrirChat={open} />
+              <PorResponder pilas={pilas} toques={toques} ahora={now} loading={pendingLoading} onVolver={close} onAbrirChat={open} />
             ) : (
               <div className="relative grid h-full place-items-center bg-[var(--wa-wallpaper-base)]">
                 <div aria-hidden className="wa-wallpaper absolute inset-0 opacity-60" />
@@ -149,9 +153,9 @@ export default function ChatsPage() {
                   <span className="grid size-20 place-items-center rounded-full bg-[var(--wa-date-chip)] text-wa-accent"><ChatsCircle size={40} weight="fill" /></span>
                   <p className="t-title2 mt-5 text-wa-text">Tus chats, en un solo lugar</p>
                   <p className="mt-1.5 text-[14px] leading-[19px] text-wa-text-2">WhatsApp e Instagram juntos. Elegí una conversación o atendé lo que está esperando.</p>
-                  {pilas.paraResponder.length > 0 && (
+                  {pilas.paraResponder.length + toques.length > 0 && (
                     <Button variant="wa" className="mt-5" icon={<Lightning size={17} weight="fill" />} onClick={openPending}>
-                      Por responder · {pilas.paraResponder.length}
+                      Por responder · {pilas.paraResponder.length + toques.length}
                     </Button>
                   )}
                 </div>
@@ -188,7 +192,7 @@ export default function ChatsPage() {
                 {conversation ? (
                   <Thread key={conversation.id} conversation={conversation} onBack={close} onToggleInfo={() => setMobileInfo(true)} infoOpen={false} onSell={sell} />
                 ) : (
-                  <PorResponder pilas={pilas} ahora={now} loading={pendingLoading} onVolver={close} onAbrirChat={open} />
+                  <PorResponder pilas={pilas} toques={toques} ahora={now} loading={pendingLoading} onVolver={close} onAbrirChat={open} />
                 )}
               </motion.div>
             )}

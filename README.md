@@ -20,8 +20,8 @@ npm run dev
 | --- | --- | --- |
 | App (Next.js 16, cliente) | Las pantallas leen y escriben Supabase desde el navegador con la clave publicable; RLS limita todo a la organización del usuario | `src/app`, `src/components` |
 | Datos | TanStack Query con caché persistida (abre al instante) y tiempo real | `src/lib/data`, `src/lib/app/providers.tsx` |
-| Dominio puro | Precios y cuotas, catálogo de venta, intérprete de listas, borrador rápido | `src/lib/domain` |
-| Base | Esquema `fonos` (30 tablas y 4 vistas), RLS por organización, RPC atómicas (venta, anulación, rendición, pases) | `supabase/migrations` |
+| Dominio puro | Precios y cuotas, catálogo de venta, intérprete de listas, borrador rápido, reglas de los seguimientos | `src/lib/domain`, `src/lib/chats` |
+| Base | Esquema `fonos` (31 tablas y 4 vistas), RLS por organización, RPC atómicas (venta, anulación, rendición, pases) | `supabase/migrations` |
 | Edge Functions | Dólar de InfoDolar, webhook de Meta, envío de mensajes, IA (Claude), ingesta de listas | `supabase/functions` (ver su [README](supabase/functions/README.md)) |
 | Modo demo | Un Supabase de mentira en memoria con los mismos datos de ejemplo | `src/lib/demo` |
 
@@ -31,17 +31,22 @@ Las convenciones de código y de diseño están en [`AGENTS.md`](AGENTS.md).
 
 - **Inicio** — dólar del día (el más alto de InfoDolar), ventas, quién espera respuesta, stock, deuda con proveedores y caja.
 - **Chats** — la bandeja de WhatsApp + Instagram, igual a WhatsApp: fotos con visor, notas de voz que se escuchan ahí mismo (con velocidad), videos, documentos y ubicaciones; se mandan adjuntos eligiéndolos, pegándolos o arrastrándolos. **Por responder**: cada conversación sin contestar es una tarjeta con una respuesta sugerida (precios, stock y cuotas del día); deslizás a la derecha y se envía, a la izquierda «Listo», abajo «Después». Etiquetas automáticas, respuestas rápidas (`/`), «pasar un precio» y ficha del cliente con sus compras.
+- **Seguimientos** — si a alguien le contestaste y no escribió más, el bot le hace hasta 5 toques («¿pudiste ver lo que te pasé?», dudas, último toque o un texto tuyo), en el horario que elijas. Cada uno espera tu visto bueno en Por responder o sale solo, según prefieras. Se corta si la persona contesta o compra, y no le escribe a quien dijo que no ni por un reclamo. Se ve cuántos volvieron a escribir y cuántos compraron.
 - **Vender** — lo que está en el local o «a pedido» de las listas de hoy; descuentos y promos; cobro repartido entre cuentas (dólares, pesos al cambio del día, transferencia con alias a un toque, tarjeta en cuotas con recargo, equipo en parte de pago); comprobante por WhatsApp.
 - **Stock** — equipos con IMEI, batería, dueño (consignación / propio / parte de pago) y accesorios por cantidad.
 - **Proveedores** — «Precios de hoy» comparando a todos los proveedores variante por variante, carga de listas pegando el texto de WhatsApp o una planilla de Google, pedido por proveedor listo para mandar por WhatsApp, cuenta corriente y rendiciones.
 - **Finanzas** — cuentas con saldo, movimientos (ventas, gastos, rendiciones, pases y cambio de moneda) e historial de ventas con anulación.
-- **Ajustes** — dólar, márgenes, cuotas, promos, canales de Meta, IA, etiquetas, respuestas rápidas, automatizaciones y claves de API por organización.
+- **Ajustes** — dólar, márgenes, cuotas, promos, canales de Meta, IA, etiquetas, respuestas rápidas, seguimientos, automatizaciones y claves de API por organización.
 
 ## Conectar lo externo (por organización, desde Ajustes)
 
 - **Dólar:** se actualiza solo. La tarea programada `fonos-tick` (pg_cron, cada 15 min de 9 a 21 h, lunes a sábado) lee InfoDolar y guarda cada lectura; la app usa el máximo del último día con cotización. Se puede elegir tipo, plaza, ajuste o cargarlo a mano.
 - **WhatsApp e Instagram (Meta):** Ajustes → WhatsApp e Instagram. Se carga el identificador del número, el token y el *app secret*; la URL del webhook es `…/functions/v1/fonos-meta-webhook/<id-de-la-organización>`.
 - **Inteligencia artificial:** Ajustes → Inteligencia artificial → clave de Anthropic de la organización. Sin clave, las sugerencias salen de un borrador por reglas (precios y cuotas reales, sin IA).
+- **Seguimientos:** vienen apagados; se prenden en Ajustes → Seguimientos y cuentan desde los mensajes que se manden a partir de ahí. La tarea `fonos-seguimientos` (pg_cron, cada 10 min de 8 a 24 h) manda los que tocan.
+  - Para que salgan solos hace falta tener conectado WhatsApp o Instagram. Sin canal, o pasadas 24 h del último mensaje del cliente (límite de Meta), el toque aparece en Por responder y se manda desde el teléfono con el texto ya escrito.
+  - Pasadas las 24 h, por WhatsApp también puede salir solo con una *plantilla* aprobada por Meta: se carga su nombre y su texto en el toque. En Instagram no hay plantillas.
+  - Con la clave de Anthropic cargada, cada toque se escribe mirando la charla (y si la persona dijo que no, recomienda no insistir). Sin clave, salen textos por reglas.
 - **Listas de proveedores:** pegando el texto, con un link de Google Sheets (se sincroniza solo cada 30 min), marcando el chat del proveedor (sus mensajes se leen como listas) o por API (`fonos-ingest`, con una clave de API de la organización).
   - **Grupos y difusiones de WhatsApp: es el límite más importante.** Por la conexión oficial de Meta entra lo que el proveedor le escribe *directo* al número del local.
     - *Difusiones:* WhatsApp sólo se las entrega a quien tiene agendado al que las manda ([ayuda de WhatsApp](https://faq.whatsapp.com/861663048350950/)). Un número conectado sólo por la API no tiene agenda: no hay que contar con que lleguen.
@@ -61,12 +66,13 @@ Los secretos (tokens, claves) se guardan cifrados en Supabase Vault y nunca vuel
 | `npm run typecheck` | Tipos |
 | `npm run sync:shared` | Copia el dominio puro a `supabase/functions/_shared` (antes de desplegar funciones) |
 | `node --experimental-strip-types src/lib/domain/price-list-parser.test.ts` | Las 64 pruebas del intérprete de listas |
+| `node --experimental-strip-types src/lib/chats/followups.test.ts` | Las 16 pruebas de los seguimientos (cuándo sale cada toque, a quién y qué dice) |
 
 Variables (`.env.local`): `NEXT_PUBLIC_SUPABASE_URL` y `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. No hay claves secretas en la app.
 
 ## Qué está en producción
 
-Seis Edge Functions desplegadas en el proyecto de Supabase (todas con `verify_jwt: false`: validan la sesión, la firma de Meta o la clave de API en su propio código): `fonos-signup`, `fonos-send`, `fonos-tick`, `fonos-meta-webhook`, `fonos-ai` y `fonos-ingest`. Para volver a desplegar una: `npm run sync:shared` y `supabase functions deploy <nombre> --no-verify-jwt` (con la CLI de Supabase con sesión iniciada).
+Siete Edge Functions desplegadas en el proyecto de Supabase (todas con `verify_jwt: false`: validan la sesión, la firma de Meta o la clave de API en su propio código): `fonos-signup`, `fonos-send`, `fonos-tick`, `fonos-meta-webhook`, `fonos-ai`, `fonos-ingest` y `fonos-followup`. Para volver a desplegar una: `npm run sync:shared` y `supabase functions deploy <nombre> --no-verify-jwt` (con la CLI de Supabase con sesión iniciada).
 
 ## Base de datos compartida
 

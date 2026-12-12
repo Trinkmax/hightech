@@ -48,9 +48,8 @@ const MOBILE_KEYS = ['inicio', 'chats', 'vender', 'stock'] as const
 export function Splash() {
   return (
     <div className="fixed inset-0 grid place-items-center bg-canvas">
-      <div className="flex animate-fade flex-col items-center gap-4">
-        <Logo size={72} className="animate-[pulse-dot_2.2s_ease-in-out_infinite]" />
-        <Wordmark className="text-[24px]" />
+      <div className="animate-fade">
+        <Wordmark className="h-9 animate-[pulse-dot_2.2s_ease-in-out_infinite]" />
       </div>
     </div>
   )
@@ -129,7 +128,7 @@ function Sidebar({ active }: { active: string | null }) {
             <Logo size={34} />
             <span className="min-w-0 flex-1">
               <span className="block truncate text-[14px] leading-[18px] font-semibold">{org.name}</span>
-              <Wordmark className="block text-[11.5px] font-semibold text-ink-2" />
+              <Wordmark className="mt-[3px] h-[9px] text-ink-2" />
             </span>
             <CaretUpDown size={14} weight="bold" className="shrink-0 text-ink-3" />
           </button>

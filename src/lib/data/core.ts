@@ -25,6 +25,8 @@ export const qk = {
   conversations: (org: string) => ['org', org, 'conversations'] as const,
   messages: (org: string, conversation: string) => ['org', org, 'messages', conversation] as const,
   pending: (org: string) => ['org', org, 'pending'] as const,
+  followUps: (org: string) => ['org', org, 'follow-ups'] as const,
+  followUpStats: (org: string) => ['org', org, 'follow-up-stats'] as const,
   stock: (org: string) => ['org', org, 'stock'] as const,
   suppliers: (org: string) => ['org', org, 'suppliers'] as const,
   offers: (org: string) => ['org', org, 'offers'] as const,
@@ -243,6 +245,8 @@ export function useRealtimeBridge() {
         later('conv', [[...qk.conversations(orgId)], [...qk.pending(orgId)]], 150))
       .on('postgres_changes', { event: '*', schema: 'fonos', table: 'conversation_tags', filter }, () =>
         later('conv', [[...qk.conversations(orgId)], [...qk.pending(orgId)]], 150))
+      .on('postgres_changes', { event: '*', schema: 'fonos', table: 'follow_ups', filter }, () =>
+        later('toques', [[...qk.followUps(orgId)], [...qk.followUpStats(orgId)]], 200))
       .on('postgres_changes', { event: '*', schema: 'fonos', table: 'stock_items', filter }, () =>
         later('stock', [[...qk.stock(orgId)], [...qk.dashboard(orgId)], [...qk.suppliers(orgId)]]))
       .on('postgres_changes', { event: '*', schema: 'fonos', table: 'sales', filter }, () =>

@@ -298,9 +298,10 @@ export interface DeliverParams {
   /** El id que la app ya está mostrando (mensaje optimista). Reintentar con el mismo id reenvía ESE mensaje. */
   clientId?: string | null
   /**
-   * Organizaciones de demostración (sin Meta conectado): el mensaje se guarda
-   * como enviado para poder probar el producto. Las respuestas automáticas no
-   * lo usan: si no se puede entregar de verdad, tiene que verse como fallo.
+   * Para el local que todavía no configuró ese canal en Meta (ningún canal de
+   * esa plataforma con su id cargado): el mensaje se guarda como enviado, para
+   * poder probar el producto. Si ya lo configuró y no se puede mandar, falla
+   * igual. Las respuestas automáticas no lo usan: lo que no sale es un fallo.
    */
   allowSimulated: boolean
 }
@@ -318,6 +319,23 @@ type Row = Record<string, unknown>
 
 const MESSAGE_COLUMNS =
   'id, org_id, conversation_id, direction, type, body, media_url, media_mime, media_meta, status, external_id, reply_to_id, sender, sent_by, error, created_at'
+
+const NOT_CONNECTED = 'El canal no está conectado a Meta: no se pudo enviar. Revisalo en Ajustes.'
+const NO_ADDRESS: Record<Platform, string> = {
+  whatsapp: 'Este contacto no tiene WhatsApp cargado.',
+  instagram: 'Este contacto no tiene Instagram cargado.',
+}
+
+/**
+ * ¿El local ya configuró ese canal en Meta? Lo dice que haya algún canal de esa
+ * plataforma con su id (external_id) cargado; los de los datos de ejemplo no lo tienen.
+ */
+async function isConfigured(db: Db, conv: ConversationRef, channel: ChannelRef | null): Promise<boolean> {
+  if (channel?.external_id && channel.platform === conv.platform) return true
+  const { data, error } = await db.from('channels').select('id').eq('org_id', conv.org_id).eq('platform', conv.platform).not('external_id', 'is', null).limit(1)
+  if (error) throw new Error(`channels: ${errText(error)}`)
+  return Boolean(data?.length)
+}
 
 /** La URL firmada (1 hora) de un archivo del bucket, o null si no existe. */
 export async function signMedia(db: Db, path: string): Promise<string | null> {
@@ -397,12 +415,17 @@ export async function deliver(db: Db, conv: ConversationRef, p: DeliverParams): 
   // intentar usar (y mostrar el fallo), no una organización de demostración.
   const live = Boolean(channel && channel.status !== 'disconnected' && channel.external_id && channel.platform === conv.platform && token && to)
 
-  if (!live && !p.allowSimulated) {
-    const row = await insertMessage(db, conv, p, { status: 'failed', error: 'El canal no está conectado a Meta: no se pudo enviar. Revisalo en Ajustes.' })
-    return asResult(row.row)
+  // Si no se puede mandar de verdad, el mensaje queda fallido y con el motivo.
+  // La única excepción es el local que TODAVÍA no configuró ese canal (y quien
+  // llama lo permite): ahí se guarda como enviado para poder probar el producto.
+  // Mostrarle la tilde a quien sí tiene Meta sería decirle que llegó algo que no llegó.
+  let blocked: string | null = null
+  if (!live) {
+    if (!p.allowSimulated) blocked = NOT_CONNECTED
+    else if (await isConfigured(db, conv, channel)) blocked = to ? NOT_CONNECTED : NO_ADDRESS[conv.platform]
   }
 
-  const first = await insertMessage(db, conv, p, live ? { status: 'pending' } : { status: 'sent' })
+  const first = await insertMessage(db, conv, p, blocked ? { status: 'failed', error: blocked } : live ? { status: 'pending' } : { status: 'sent' })
   let row = first.row!
   if (first.existing) {
     if (row.direction !== 'outbound') throw new HttpError('invalido', 'Ese mensaje no se puede reenviar.')
@@ -415,6 +438,12 @@ export async function deliver(db: Db, conv: ConversationRef, p: DeliverParams): 
     row = claimed
   }
   const messageId = String(row.id)
+  if (blocked) {
+    if (!first.existing) return asResult(row)
+    // Reintento de uno que no había salido, y ahora tampoco se puede: sigue fallido, con el motivo de hoy.
+    const failed = await updateMessage(db, orgId, messageId, { status: 'failed', error: blocked, external_id: null })
+    return asResult(failed ?? { ...row, status: 'failed', error: blocked, external_id: null })
+  }
   if (!live) {
     if (!first.existing) return { ok: true, simulated: true, row }
     const sent = await updateMessage(db, orgId, messageId, { status: 'sent', error: null, external_id: null })

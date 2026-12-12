@@ -20,6 +20,7 @@ import { Avatar } from '@/components/ui/bits'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/field'
 import { nameOf } from './piezas'
+import { SeguimientoPanel } from './seguimiento'
 
 const INTENCION: Record<string, string> = {
   consulta_precio: 'Consulta de precio', compra: 'Quiere comprar', canje: 'Plan canje', cuotas: 'Pregunta por cuotas',
@@ -115,6 +116,8 @@ export function Ficha({ conversation, onSell, className }: { conversation: Conve
           {conversation.summary && <p className="mt-0.5 text-[14px] leading-[19px] text-wa-text-2 lg:text-[12.5px]">{conversation.summary}</p>}
         </section>
       )}
+
+      <SeguimientoPanel conversation={conversation} />
 
       <section className="mt-5">
         <h3 className="mb-2 px-1 text-[13px] font-medium text-wa-text-2">Etiquetas</h3>

@@ -7,7 +7,7 @@
 // Las escrituras son optimistas: la pantalla cambia ya; si la base dice que no,
 // vuelve atrás y el error sube a quien llamó, que lo muestra con errorMessage.
 
-import { useMemo } from 'react'
+import { useCallback, useMemo } from 'react'
 import { useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query'
 import { useOrg, useSession, type OrgMembership } from '@/lib/app/providers'
 import type { ApiKey, Automation, Channel, FxDaily, Membership, Role } from '@/lib/db/types'
@@ -43,6 +43,15 @@ export function useChannels() {
     queryKey: qk.channels(orgId),
     queryFn: async () => unwrap(await supabase.from('channels').select('*').eq('org_id', orgId).order('created_at')) as Channel[],
   })
+}
+
+/**
+ * ¿Falta conectar esa plataforma? Entonces lo que se escribe queda guardado en
+ * fonOS pero no le llega a nadie, y hay que decirlo. (El demo no manda nada: ahí no avisa.)
+ */
+export function useOffline(): (platform: string) => boolean {
+  const { data } = useChannels()
+  return useCallback((platform) => !DEMO && !!data && !data.some((c) => c.status === 'connected' && c.platform === platform), [data])
 }
 
 export function useAutomations() {

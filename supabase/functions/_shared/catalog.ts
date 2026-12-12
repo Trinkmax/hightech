@@ -62,7 +62,7 @@ export async function loadOrg(db: Db, orgId: string): Promise<OrgRow | null> {
 
 // ── Formato ──────────────────────────────────────────────────────────────────
 
-const DEFAULT_TZ = 'America/Argentina/Cordoba'
+export const DEFAULT_TZ = 'America/Argentina/Cordoba'
 const MAX_LINES = 250
 const MAX_PLANS = 6
 

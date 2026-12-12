@@ -6,17 +6,18 @@
 
 import type { ComponentType, ReactNode } from 'react'
 import {
-  ChatTeardropText, CircleHalf, CreditCard, CurrencyDollar, Database, Key, Lightning, MapPin, Percent, SealPercent, Sparkle,
+  ChatTeardropText, CircleHalf, ClockCountdown, CreditCard, CurrencyDollar, Database, Key, Lightning, MapPin, Percent, SealPercent, Sparkle,
   Storefront, Tag, UsersThree, WhatsappLogo,
 } from '@phosphor-icons/react'
 import { useNow } from '@/lib/app/now'
 import { useMembers, useOrg } from '@/lib/app/providers'
 import { useFx, usePlans, usePromos, useQuickReplies, useTags } from '@/lib/data/core'
+import { useFollowUpConfig } from '@/lib/data/followups'
 import { useApiKeys, useAutomations, useChannels } from '@/lib/data/settings'
 import { ars, num, plural } from '@/lib/utils'
 import { ApiSheet } from '@/components/ajustes/api'
 import { AparienciaSheet, useThemeChoice } from '@/components/ajustes/apariencia'
-import { AutomatizacionesSheet } from '@/components/ajustes/automatizaciones'
+import { AutomatizacionesSheet, SeguimientosSheet } from '@/components/ajustes/automatizaciones'
 import { CanalesSheet } from '@/components/ajustes/canales'
 import { CuotasSheet } from '@/components/ajustes/cuotas'
 import { DatosSheet } from '@/components/ajustes/datos'
@@ -49,6 +50,7 @@ const SHEETS: Record<Exclude<SettingKey, 'apariencia'>, ComponentType<SectionPro
   etiquetas: EtiquetasSheet,
   respuestas: RespuestasSheet,
   automatizaciones: AutomatizacionesSheet,
+  seguimientos: SeguimientosSheet,
   api: ApiSheet,
   datos: DatosSheet,
 }
@@ -75,6 +77,7 @@ export default function AjustesPage() {
   const tags = useTags()
   const replies = useQuickReplies()
   const automations = useAutomations()
+  const followUps = useFollowUpConfig()
   const keys = useApiKeys(isAdmin)
   const now = useNow(60_000)
 
@@ -184,6 +187,12 @@ export default function AjustesPage() {
             title="Respuestas rápidas"
             value={summary(replies, (list) => list.length)}
             onClick={() => route.show('respuestas')}
+          />
+          <Row
+            icon={<IconTile color="green"><ClockCountdown size={18} weight="fill" /></IconTile>}
+            title="Seguimientos"
+            value={followUps.enabled ? <Short mobile="Prendidos">{followUps.mode === 'auto' ? 'Salen solos' : 'Con tu visto bueno'}</Short> : 'Apagados'}
+            onClick={() => route.show('seguimientos')}
           />
           <Row
             icon={<IconTile color="orange"><Lightning size={18} weight="fill" /></IconTile>}

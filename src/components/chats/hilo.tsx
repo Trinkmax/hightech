@@ -9,10 +9,12 @@ import {
   ArrowDown, CaretLeft, Check, CurrencyDollar, DotsThree, File as FileIcon, Image as ImageIcon, Lightning, Microphone,
   PaperPlaneRight, Paperclip, Plus, SidebarSimple, Sparkle, Tag as TagIcon, Truck, VideoCamera, X,
 } from '@phosphor-icons/react'
+import Link from 'next/link'
 import { toast } from 'sonner'
 import { useChatActions, useDraftContext, useDrafts, useMessages } from '@/lib/data/chats'
 import { useQuickReplies, useTags } from '@/lib/data/core'
 import { fileSize, prepareAttachment, type OutgoingMedia } from '@/lib/data/media'
+import { useOffline } from '@/lib/data/settings'
 import type { Conversation, Message } from '@/lib/db/types'
 import { findInCatalog, type CatalogEntry } from '@/lib/domain/catalog'
 import { installmentQuote, usdToArs } from '@/lib/domain/pricing'
@@ -27,6 +29,7 @@ import { SearchField } from '@/components/ui/field'
 import { Sheet } from '@/components/ui/sheet'
 import { Attachment, isPlaceholderBody } from './media'
 import { nameOf, subtitleOf, Ticks } from './piezas'
+import { SeguimientoChip } from './seguimiento'
 
 const VENTANA_MS = 24 * 3_600_000
 
@@ -90,13 +93,15 @@ const Bubble = memo(function Bubble({ m, tail, stuck, onRetry }: { m: Message; t
 
 // ── El compositor ────────────────────────────────────────────────────────────
 function Composer({
-  conversation, now, onSend, dropTarget, suggestion, onAskAi, aiBusy, onDismissSuggestion, onResize,
+  conversation, now, onSend, dropTarget, top, suggestion, onAskAi, aiBusy, onDismissSuggestion, onResize,
 }: {
   conversation: Conversation
   now: number
   /** Avisa su alto: la lista de mensajes deja ese lugar libre abajo. */
   onResize: (height: number) => void
   onSend: (text: string, media?: OutgoingMedia) => void
+  /** Lo que va arriba de todo mientras no haya otra cosa (el seguimiento). */
+  top?: React.ReactNode
   /** Donde se pueden soltar archivos (todo el chat). */
   dropTarget: React.RefObject<HTMLElement | null>
   suggestion: { text: string; origin: 'ia' | 'reglas' } | null
@@ -121,6 +126,7 @@ function Composer({
   const ref = useRef<HTMLTextAreaElement>(null)
   const box = useRef<HTMLDivElement>(null)
   const { data: quick = [] } = useQuickReplies()
+  const offline = useOffline()(conversation.platform)
 
   useLayoutEffect(() => {
     const el = box.current
@@ -229,11 +235,18 @@ function Composer({
   return (
     <div ref={box} className="pointer-events-none absolute inset-x-0 bottom-0 z-20 px-2.5 pb-[max(8px,env(safe-area-inset-bottom))] lg:px-4 lg:pb-3">
       <div className="pointer-events-auto mx-auto max-w-[860px] space-y-2">
-        {closed && conversation.kind === 'customer' && (
+        {offline ? (
+          <p className="wa-date-chip mx-auto w-fit max-w-full !rounded-2xl text-center !text-[12.5px] !leading-[17px]">
+            Falta conectar {conversation.platform === 'instagram' ? 'Instagram' : 'WhatsApp'}: lo que escribas acá queda guardado, pero no le llega.{' '}
+            <Link href="/ajustes?s=canales" className="font-semibold text-wa-accent">Conectar</Link>
+          </p>
+        ) : closed && conversation.kind === 'customer' && (
           <p className="wa-date-chip mx-auto w-fit max-w-full text-center !text-[12px] !leading-4">
             Pasaron más de 24 h desde su último mensaje: {conversation.platform === 'instagram' ? 'Instagram ya no deja responder desde acá.' : 'WhatsApp sólo deja mandar una plantilla.'}
           </p>
         )}
+
+        {!text && !attachment && !preparing && top}
 
         {slashMatches.length > 0 && (
           <div className="glass glass-thick overflow-hidden rounded-[20px] p-1.5 animate-pop">
@@ -668,6 +681,7 @@ export function Thread({
         onResize={onComposerResize}
         onSend={doSend}
         dropTarget={root}
+        top={conversation.kind === 'customer' && <SeguimientoChip conversation={conversation} />}
         suggestion={suggestion}
         onAskAi={askAi}
         aiBusy={ai?.estado === 'escribiendo'}

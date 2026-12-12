@@ -5,6 +5,7 @@
 
 import { memo } from 'react'
 import { Camera, Clock, File as FileIcon, MapPin, Microphone, Sparkle, VideoCamera, WarningCircle } from '@phosphor-icons/react'
+import { toast } from 'sonner'
 import type { Conversation, Tag } from '@/lib/db/types'
 import { cn, formatPhone } from '@/lib/utils'
 
@@ -97,4 +98,13 @@ export function subtitleOf(c: Conversation): string {
 
 export function nameOf(c: Conversation): string {
   return c.title || c.contact?.name?.trim() || (c.contact?.ig_username ? `@${c.contact.ig_username}` : c.contact?.phone) || 'Sin nombre'
+}
+
+/** El aviso después de mandar. Sin canal conectado no se dice «enviado»: no le llegó a nadie. */
+export function avisarEnvio(texto: string, plataforma: string, sinCanal: boolean) {
+  if (!sinCanal) return void toast.success(texto)
+  toast.warning('Quedó guardado, pero no le llegó', {
+    description: `Falta conectar ${plataforma === 'instagram' ? 'Instagram' : 'WhatsApp'} en Ajustes.`,
+    duration: 6000,
+  })
 }

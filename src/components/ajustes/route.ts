@@ -21,7 +21,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 
 export const SETTING_KEYS = [
   'negocio', 'local', 'equipo', 'dolar', 'precios', 'cuotas', 'promos', 'canales', 'ia', 'etiquetas', 'respuestas',
-  'automatizaciones', 'api', 'apariencia', 'datos',
+  'automatizaciones', 'seguimientos', 'api', 'apariencia', 'datos',
 ] as const
 
 export type SettingKey = (typeof SETTING_KEYS)[number]

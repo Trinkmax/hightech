@@ -108,7 +108,7 @@ export function aiFailure(orgId: string, err: unknown): HttpError {
 // ── Rechazos: reintento del lado del servidor ────────────────────────────────
 
 type MessageParams = Anthropic.Beta.Messages.MessageCreateParamsNonStreaming
-type Extra = Pick<MessageParams, 'betas' | 'fallbacks'>
+export type Extra = Pick<MessageParams, 'betas' | 'fallbacks'>
 
 /**
  * Sonnet, Opus y Fable pueden rechazar un pedido por sus clasificadores de
@@ -126,7 +126,7 @@ function refusalFallback(model: string): Extra {
  * probar contra cada cuenta, y es preferible perder el reintento por rechazos
  * a que la IA quede inutilizable.
  */
-async function withRefusalFallback<T>(model: string, run: (extra: Extra) => Promise<T>): Promise<T> {
+export async function withRefusalFallback<T>(model: string, run: (extra: Extra) => Promise<T>): Promise<T> {
   const extra = refusalFallback(model)
   if (!extra.fallbacks) return await run(extra)
   try {
@@ -137,13 +137,13 @@ async function withRefusalFallback<T>(model: string, run: (extra: Extra) => Prom
   }
 }
 
-function textOf(message: Anthropic.Beta.Messages.BetaMessage): string {
+export function textOf(message: Anthropic.Beta.Messages.BetaMessage): string {
   let out = ''
   for (const block of message.content) if (block.type === 'text') out += block.text
   return out.trim()
 }
 
-interface Usage {
+export interface Usage {
   input_tokens: number
   output_tokens: number
   cache_read_input_tokens?: number | null
@@ -155,7 +155,7 @@ interface Usage {
  * saber si el caché del prefijo está acertando (cache_read > 0 en el segundo
  * borrador de una misma organización) o si algo lo está invalidando.
  */
-function logUsage(op: string, model: string, stop: string | null, usage: Usage): void {
+export function logUsage(op: string, model: string, stop: string | null, usage: Usage): void {
   console.log('ia:', JSON.stringify({
     op,
     model,

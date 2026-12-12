@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation'
 import { ArrowRight, ChatsCircle, CurrencyDollar, DeviceMobile } from '@phosphor-icons/react'
 import { useSession } from '@/lib/app/providers'
 import { callFunction, errorMessage, readFunctionError, supabase } from '@/lib/supabase/client'
-import { Logo, Wordmark } from '@/components/ui/bits'
+import { Wordmark } from '@/components/ui/bits'
 import { Button } from '@/components/ui/button'
 import { Segmented } from '@/components/ui/controls'
 import { Field, Input } from '@/components/ui/field'
@@ -67,9 +67,8 @@ export default function LoginPage() {
       <div className="aurora" />
       <div className="relative w-full max-w-[400px] stagger">
         <div className="mb-7 flex flex-col items-center text-center">
-          <Logo size={68} />
-          <Wordmark className="mt-4 text-[30px]" />
-          <p className="mt-2 max-w-[30ch] text-[15px] leading-5 text-ink-2">
+          <Wordmark className="h-11" />
+          <p className="mt-4 max-w-[30ch] text-[15px] leading-5 text-ink-2">
             Chats, ventas, stock y proveedores de tu casa de iPhone en un solo lugar.
           </p>
         </div>

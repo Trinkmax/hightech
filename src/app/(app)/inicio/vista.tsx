@@ -7,15 +7,16 @@
 import { useMemo } from 'react'
 import Link from 'next/link'
 import {
-  ArrowRight, ArrowUpRight, CaretRight, ChatsCircle, ClipboardText, DeviceMobile, Handshake, Lightning, Plus, Storefront, TrendDown, TrendUp,
+  ArrowRight, ArrowUpRight, CaretRight, ChatsCircle, ClipboardText, ClockCountdown, DeviceMobile, Handshake, Lightning, Plus, Storefront, TrendDown, TrendUp,
 } from '@phosphor-icons/react'
 import { useOrg, useSession } from '@/lib/app/providers'
 import { minutosEsperando, tonoDeEspera, ultimaFraseDelCliente } from '@/lib/chats/pending'
 import { useSuppliers } from '@/lib/data/business'
 import { usePending } from '@/lib/data/chats'
 import { useDashboard, useFx, useFxDaily } from '@/lib/data/core'
+import { useFollowUps } from '@/lib/data/followups'
 import { DEMO } from '@/lib/supabase/client'
-import { ars, cn, dateTime, firstName, money, num, plaza, timeAgo, usd } from '@/lib/utils'
+import { ars, cn, dateTime, firstName, money, num, plaza, plural, timeAgo, usd } from '@/lib/utils'
 import { fxModeLabel } from '@/components/ajustes/labels'
 import { AnimatedNumber, Avatar } from '@/components/ui/bits'
 import { Bars, Sparkline, SplitBar } from '@/components/ui/charts'
@@ -54,6 +55,7 @@ export default function InicioPage() {
   const { data: fx } = useFx()
   const { data: fxDaily = [] } = useFxDaily(14)
   const { pilas, now } = usePending()
+  const { ready: touches } = useFollowUps()
   const { data: suppliers = [] } = useSuppliers()
 
   const name = firstName(current.display_name) ?? firstName(session?.user.email?.split('@')[0]) ?? ''
@@ -149,7 +151,7 @@ export default function InicioPage() {
         {/* Accesos */}
         <div className="flex gap-2.5 lg:gap-4">
           <QuickAction href="/vender" icon={<Storefront size={22} weight="fill" />} label="Vender" color="blue" />
-          <QuickAction href="/chats?v=responder" icon={<Lightning size={22} weight="fill" />} label="Responder" color="green" badge={waiting.length} />
+          <QuickAction href="/chats?v=responder" icon={<Lightning size={22} weight="fill" />} label="Responder" color="green" badge={waiting.length + touches.length} />
           <QuickAction href="/proveedores" icon={<ClipboardText size={22} weight="fill" />} label="Precios" color="orange" />
           <QuickAction href="/stock" icon={<DeviceMobile size={22} weight="fill" />} label="Stock" color="indigo" />
         </div>
@@ -182,6 +184,18 @@ export default function InicioPage() {
                   </Link>
                 )
               })
+            )}
+            {touches.length > 0 && (
+              <Link href="/chats?v=responder" className="flex items-center gap-3 px-4 py-3 transition-colors active:bg-fill-4 hoverable:hover:bg-fill-4" style={{ '--row-inset': '72px' } as React.CSSProperties}>
+                <span className="grid size-11 shrink-0 place-items-center rounded-full bg-[color-mix(in_srgb,var(--green)_16%,transparent)] text-sys-green"><ClockCountdown size={23} weight="fill" /></span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[16px] font-semibold lg:text-[14px]">{plural(touches.length, 'toque', 'toques')} para mandar</span>
+                  <span className="block truncate text-[14px] leading-[19px] text-ink-2 lg:text-[12.5px]">
+                    {touches.slice(0, 2).map((f) => f.chat.nombrePila ?? f.chat.nombre).join(', ')}{touches.length > 2 ? ` y ${num(touches.length - 2)} más` : ''} no {touches.length === 1 ? 'contestó' : 'contestaron'}
+                  </span>
+                </span>
+                <CaretRight size={14} weight="bold" className="shrink-0 text-ink-3" />
+              </Link>
             )}
           </Section>
 

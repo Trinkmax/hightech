@@ -11,7 +11,7 @@ import { useIsClient, useOrgState, useSession } from '@/lib/app/providers'
 import { seedDemoLists } from '@/lib/demo/lists'
 import { errorMessage, supabase } from '@/lib/supabase/client'
 import { cn } from '@/lib/utils'
-import { Logo } from '@/components/ui/bits'
+import { Wordmark } from '@/components/ui/bits'
 import { Button, Spinner } from '@/components/ui/button'
 import { Switch } from '@/components/ui/controls'
 import { Field, Input } from '@/components/ui/field'
@@ -76,7 +76,7 @@ export default function BienvenidaPage() {
       <div className="relative w-full max-w-[420px]">
         {!working ? (
           <form onSubmit={create} className="stagger">
-            <Logo size={56} />
+            <Wordmark className="h-8" />
             <h1 className="t-title1 mt-5">{isNew ? 'Nueva organización' : 'Armemos tu local'}</h1>
             <p className="mt-1.5 text-[16px] leading-[22px] text-ink-2">
               Cada organización tiene sus propios chats, stock, cuentas y claves. Podés tener más de una.
@@ -115,7 +115,7 @@ export default function BienvenidaPage() {
           </form>
         ) : (
           <div className="animate-pop">
-            <Logo size={56} className="animate-[pulse-dot_2s_ease-in-out_infinite]" />
+            <Wordmark className="h-8 animate-[pulse-dot_2s_ease-in-out_infinite]" />
             <h1 className="t-title1 mt-5">Preparando {name.trim()}…</h1>
             <ol className="mt-6 space-y-3">
               {STEPS.slice(0, demo ? STEPS.length : 2).map((label, i) => {

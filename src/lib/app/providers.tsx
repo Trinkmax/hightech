@@ -15,7 +15,7 @@ import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client
 import { createAsyncStoragePersister } from '@tanstack/query-async-storage-persister'
 import { del, get, set } from 'idb-keyval'
 import { Toaster } from 'sonner'
-import { supabase } from '@/lib/supabase/client'
+import { DEMO, supabase } from '@/lib/supabase/client'
 import type { Membership, Org, OrgSettings, Role } from '@/lib/db/types'
 import { THEME_KEY } from './theme'
 
@@ -46,7 +46,8 @@ function getClient() {
 
 const persister = createAsyncStoragePersister({
   storage:
-    typeof window === 'undefined' || typeof indexedDB === 'undefined'
+    // El demo vive en memoria: si guardara, pisaría la caché de la cuenta real.
+    typeof window === 'undefined' || typeof indexedDB === 'undefined' || DEMO
       ? undefined
       : {
           getItem: async (k: string) => (await get<string>(k)) ?? null,

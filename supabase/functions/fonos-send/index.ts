@@ -3,8 +3,9 @@
 //
 // POST { conversation_id, body?, media?: { path, mime, filename?, size?, width?, height? }, reply_to_id?, client_id? }
 //   → 200 { ok: true, row }                      enviado por Meta
-//   → 200 { ok: true, simulated: true, row }     organización sin Meta conectado
-//   → 200 { ok: false, message, row }            Meta lo rechazó (row.status = failed)
+//   → 200 { ok: true, simulated: true, row }     el local todavía no configuró ese canal en Meta
+//   → 200 { ok: false, message, row }            no salió (row.status = failed): Meta lo rechazó, o el canal
+//                                                está configurado pero desconectado, sin token o sin destinatario
 //   → 4xx/5xx { code, message }                  no se llegó a intentar
 //
 // Hace falta `body` o `media` (con los dos, `body` es el epígrafe). `media.path`

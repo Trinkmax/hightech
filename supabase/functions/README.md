@@ -1,8 +1,7 @@
 # Edge Functions de fonOS
 
 Deno + TypeScript. Todo vive en el esquema `fonos`; lo común está en `_shared/`. Los errores son siempre JSON `{ code, message }`,
-con el mensaje en castellano: `invalido` 400 · `sin_sesion` 401 · `sin_permiso` 403 · `no_encontrada` 404 · `sin_clave` 422 · `limite` 429 · `error` 5xx.
-Todas se despliegan con `verify_jwt: false`: cada una comprueba en su código quién llama, antes de hacer nada.
+con el mensaje en castellano: `invalido` 400 · `sin_sesion` 401 · `sin_permiso` 403 · `no_encontrada` 404 · `sin_clave` 422 · `limite` 429 · `error` 5xx. Todas se despliegan con `verify_jwt: false`: cada una comprueba en su código quién llama, antes de hacer nada.
 
 | Función | Quién la llama y cómo se identifica | Qué hace |
 |---|---|---|
@@ -11,6 +10,7 @@ Todas se despliegan con `verify_jwt: false`: cada una comprueba en su código qu
 | `fonos-send` | la app: sesión de un miembro (el JWT se valida con `getClaims`) | Manda texto o adjuntos por el canal de la conversación y lo registra |
 | `fonos-ai` | la app (sesión de un miembro de `org_id`) y nuestras funciones (firma interna) | Claude: borrador (streaming), respuesta, clasificación, lectura de listas |
 | `fonos-ingest` | integraciones (clave `fonos_…`) y nuestras funciones (firma interna) | Listas de precios: reglas + IA, planillas, grupos. Es la única que carga el parser |
+| `fonos-followup` | pg_cron, sin sesión (la vuelta programada); la app con la sesión de un miembro (`draft`, `send`) | Seguimientos («toques»): cierra los que ya no van y, en modo auto, manda los que tocan |
 | `fonos-signup` | la app | Alta de cuentas (ver el encabezado de su `index.ts`) |
 
 **Llamadas internas** (`_shared/internal.ts`): lo pesado vive en una sola función y las demás se lo piden por HTTP con el encabezado
@@ -20,14 +20,14 @@ Webhook → `fonos-ai` (`classify`, `reply`) y `fonos-ingest` (`supplier_message
 
 ## Antes de desplegar
 
-1. `npm run sync:shared` — copia `pricing.ts` y `price-list-parser.ts` de `src/lib/domain` a `_shared/` (no se editan acá).
+1. `npm run sync:shared` — copia a `_shared/` el código puro de la app: `pricing.ts`, `price-list-parser.ts`, `pending.ts` y `followups.ts` (no se editan acá).
 2. `deno check --no-lock --node-modules-dir=none supabase/functions/*/index.ts` (las dos opciones hacen falta porque la raíz
    tiene `package.json`: sin ellas Deno busca el SDK de Anthropic en el `node_modules` de la app y deja un `deno.lock`).
 3. `node --experimental-strip-types supabase/functions/_shared/infodolar.test.ts` (y lo mismo con `meta-payload.test.ts`).
 4. `supabase functions deploy <función> --no-verify-jwt`. (Lo subido sin la CLI es el mismo código en un archivo por función: `deno bundle --platform deno`.)
 
-Usan sólo las variables que inyecta Supabase (`SUPABASE_URL`, `SUPABASE_SECRET_KEYS`, `SUPABASE_PUBLISHABLE_KEYS`, o las heredadas).
-Los medios van al bucket privado `fonos-media`: lo que entra, en `<org_id>/<wa_id o ig_id>/<id del mensaje>.<ext>`; lo que sale, donde lo suba la app (`<org_id>/…`).
+Usan sólo las variables que inyecta Supabase (`SUPABASE_URL`, `SUPABASE_SECRET_KEYS`, `SUPABASE_PUBLISHABLE_KEYS`, o las heredadas). Los medios van al bucket
+privado `fonos-media`: lo que entra, en `<org_id>/<wa_id o ig_id>/<id del mensaje>.<ext>`; lo que sale, donde lo suba la app (`<org_id>/…`).
 
 ## Secretos por organización (Vault, se cargan con `fonos.set_secret`)
 
@@ -44,15 +44,14 @@ Cada organización usa su propia app de Meta. URL de devolución (WhatsApp e Ins
 
     https://<proyecto>.supabase.co/functions/v1/fonos-meta-webhook/<org_id>
 
-El canal tiene que existir en `fonos.channels` con `external_id` = `phone_number_id` (WhatsApp) o el id de la
-cuenta de Instagram. Un evento firmado por una organización que nombra el canal de otra se descarta.
+El canal tiene que existir en `fonos.channels` con `external_id` = `phone_number_id` (WhatsApp) o el id de la cuenta de Instagram. Un evento firmado por una organización que nombra el canal de otra se descarta.
 Con cada mensaje nuevo: lo guarda y recién ahí responde 200; después, en segundo plano, copia los medios al bucket (`media_url = 'fonos-media/<ruta>'`;
 si falla queda `media_meta.media_error`, con `media_id` en WhatsApp o la URL del CDN en Instagram), manda a leer las listas de los chats de proveedores y,
 en chats de clientes, corre automatizaciones `message_received` (`reply`, `tag`, `ai_reply`) y, con la IA activada, etiqueta y resume (y responde sólo en modo `auto`). Nunca le contesta sola a un proveedor.
 
 ## Tarea programada
 
-Ya está creada (migración `fonos_09_cron_dolar`): cada 15 minutos de 12 a 23 h UTC (de 9 a 20 h de Argentina), de lunes a sábado.
+La del dólar ya está creada (migración `fonos_09_cron_dolar`): cada 15 minutos de 12 a 23 h UTC (de 9 a 20 h de Argentina), de lunes a sábado. La de los seguimientos se agenda igual, contra `/fonos-followup` y cada 10 minutos (`*/10 * * * *`): el horario de cada local lo respeta la función.
 
 ```sql
 select cron.schedule('fonos-tick', '*/15 12-23 * * 1-6', $$ select net.http_post(url := 'https://<proyecto>.supabase.co/functions/v1/fonos-tick',
@@ -62,17 +61,20 @@ select cron.schedule('fonos-tick', '*/15 12-23 * * 1-6', $$ select net.http_post
 ## Contratos
 
 **fonos-tick** · `GET` o `POST {}` → `{ ok, scraped, inserted, skipped, message?, last: { kind, region, sell, quoted_at } | null, sheets }`.
-`skipped: true` si pasaron menos de 4 min desde el último intento (`fonos.fx_sync.checked_at`, que comparten todas las instancias).
-`POST { action: 'sheet', source_id }` con sesión de un miembro → `{ ok, items, unchanged?, message? }`.
+`skipped: true` si pasaron menos de 4 min desde el último intento (`fonos.fx_sync.checked_at`). `POST { action: 'sheet', source_id }` con sesión de un miembro → `{ ok, items, unchanged?, message? }`.
 
 **fonos-send** · `POST { conversation_id, body?, media?: { path, mime, filename?, size?, width?, height? }, reply_to_id?, client_id? }` →
-`{ ok: true, row }` · `{ ok: true, simulated: true, row }` (sin Meta conectado) · `{ ok: false, message, row }` (Meta lo rechazó; HTTP 200).
+`{ ok: true, row }` · `{ ok: true, simulated: true, row }` (sólo si el local todavía no configuró ese canal: ningún canal de esa plataforma con su `external_id`) · `{ ok: false, message, row }` (Meta lo rechazó, o el canal está configurado pero no se puede mandar: desconectado, sin token, contacto sin WhatsApp/Instagram; HTTP 200, fila `failed`).
 `media.path`: un archivo ya subido a `fonos-media/<org_id>/…` (`body` es su epígrafe). Repetir el `client_id` reintenta ESA fila: se reenvía si falló (o quedó `pending` más de 2 min); si ya salió, no.
 
 **fonos-ai** · `POST { action, org_id, … }`. Modelos: `settings.ai.model` y `settings.ai.model_parse` (de fábrica, `claude-opus-5-5` los dos).
-`draft` `{ conversation_id, adjust?, previous? }` → `text/plain` en streaming (queda en `ai_drafts`; los errores previos al primer texto, en JSON) ·
-`classify` `{ conversation_id }` → `{ intent, tags, summary }`, ya aplicado · `parse_list` `{ supplier_id?, text }` → `{ items }` (no guarda).
+`draft` `{ conversation_id, adjust?, previous? }` → `text/plain` en streaming (queda en `ai_drafts`; los errores previos al primer texto, en JSON) · `classify` `{ conversation_id }` → `{ intent, tags, summary }`, ya aplicado · `parse_list` `{ supplier_id?, text }` → `{ items }` (no guarda).
 
 **fonos-ingest** · `Authorization: Bearer fonos_…` o `x-api-key: fonos_…`; cuerpo de hasta 200 KB.
 `POST /fonos-ingest/price-list` `{ supplier_id? | supplier_name?, text, received_at? }` → `{ ok, list_id, items, ignored, parser }` ·
 `POST /fonos-ingest/message` `{ chat_id, chat_name?, from?, text, timestamp? }` → `{ ok, list_id, items, parser }` o `{ ok: true, ignored: true, reason }` (202 `chat_sin_proveedor`: falta una fuente con ese `external_ref`).
+
+**fonos-followup** · `GET` o `POST {}` → `{ ok, orgs, sent, closed, skipped, throttled? }`: como mucho una vuelta por minuto, y sólo mira las organizaciones con `settings.followups.enabled`.
+Cierra los seguimientos que ya no van (`done` o `stopped`, con el motivo) y, en modo `auto`, manda el toque que toca: lo escribe la IA si el local la tiene (si no, o si falla, frases por reglas);
+pasadas las 24 h sale la plantilla del paso, o queda para mandar a mano (`skipped`). Topes: 20 por organización y 60 por vuelta. Las reglas son las de `_shared/followups.ts`, las mismas de la app.
+`POST { action: 'draft', id, previous? }` → `{ ok, send, text, origin: 'ia' | 'reglas', reason? }` (no manda) · `POST { action: 'send', id, step, text }` → como `fonos-send`. Los dos, con sesión de un miembro.

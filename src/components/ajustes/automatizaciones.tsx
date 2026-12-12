@@ -1,7 +1,8 @@
 'use client'
 
-// Ajustes → Automatizaciones: reglas del tipo «cuando llega un mensaje que dice
-// X, hacé Y». Las corre el webhook de Meta, en orden, con cada mensaje de un
+// Ajustes → Automatizaciones. Arriba, los seguimientos (seguimientos.tsx: qué
+// hacer cuando alguien no contesta). Abajo, reglas del tipo «cuando llega un
+// mensaje que dice X, hacé Y». Las corre el webhook de Meta, en orden, con cada mensaje de un
 // cliente. Hoy el disparador es uno solo (llega un mensaje) y la acción también
 // (responder, etiquetar o que responda la IA).
 
@@ -25,6 +26,7 @@ import {
   AddRow, BackButton, ChipInput, DeleteRow, Fields, Group, Labeled, ListSkeleton, LoadError, NAV_SHEET, Note, Pane, ReadOnlyNote,
   SaveButton, ToggleRow, Wrap, type SectionProps,
 } from './parts'
+import { useFollowUpPanes } from './seguimientos'
 
 type ActionKind = 'reply' | 'tag' | 'ai_reply'
 type Where = 'all' | Platform
@@ -102,7 +104,12 @@ function describe(a: Pick<Automation, 'trigger' | 'actions'>, tags: Tag[]): stri
   return `${when}${only.length ? `, ${only.join(', ')}` : ''}: ${then}.`
 }
 
-export function AutomatizacionesSheet({ open, onOpenChange }: SectionProps) {
+/** ?s=seguimientos abre la misma hoja, ya adentro de los seguimientos. */
+export function SeguimientosSheet(props: SectionProps) {
+  return <AutomatizacionesSheet {...props} start="seguimientos" />
+}
+
+export function AutomatizacionesSheet({ open, onOpenChange, start }: SectionProps & { start?: 'seguimientos' }) {
   const { org, orgId, isAdmin } = useOrg()
   const automations = useAutomations()
   const tags = useTags()
@@ -129,6 +136,8 @@ export function AutomatizacionesSheet({ open, onOpenChange }: SectionProps) {
     onOpenChange,
   })
   const d = editor.draft
+  const followUps = useFollowUpPanes({ start: start === 'seguimientos', onOpenChange })
+  const inner = d ? null : followUps.pane
 
   const toggle = (a: Automation, on: boolean) => {
     crud.update(a.id, { is_active: on }).catch((err) => toast.error(errorMessage(err)))
@@ -142,16 +151,18 @@ export function AutomatizacionesSheet({ open, onOpenChange }: SectionProps) {
     <>
       <Sheet
         open={open}
-        onOpenChange={editor.onSheetChange}
-        title={d ? (editor.isNew ? 'Nueva automatización' : 'Editar automatización') : 'Automatizaciones'}
-        leading={d ? <BackButton onClick={editor.back} /> : undefined}
-        footer={d ? <SaveButton form={editor.formId} busy={editor.busy} disabled={!editor.canSave} /> : undefined}
+        onOpenChange={inner ? followUps.onSheetChange : editor.onSheetChange}
+        title={d ? (editor.isNew ? 'Nueva automatización' : 'Editar automatización') : inner?.title ?? 'Automatizaciones'}
+        leading={d ? <BackButton onClick={editor.back} /> : inner?.leading}
+        footer={d ? <SaveButton form={editor.formId} busy={editor.busy} disabled={!editor.canSave} /> : inner?.footer}
         size="lg"
         tall
         className={NAV_SHEET}
       >
-        <Pane id={d ? 'regla' : 'lista'} depth={d ? 1 : 0}>
-          {d ? (
+        <Pane id={d ? 'regla' : inner?.id ?? 'lista'} depth={d ? 1 : inner?.depth ?? 0}>
+          {inner ? (
+            inner.body
+          ) : d ? (
             <form id={editor.formId} onSubmit={editor.submit}>
               <Fields>
                 <Field label="Nombre">
@@ -272,21 +283,23 @@ export function AutomatizacionesSheet({ open, onOpenChange }: SectionProps) {
                 {d.id && <DeleteRow label="Eliminar automatización" onClick={() => setAsking(true)} />}
               </Fields>
             </form>
-          ) : automations.isPending ? (
-            <ListSkeleton rows={3} />
-          ) : automations.isError ? (
-            <LoadError error={automations.error} onRetry={() => void automations.refetch()} />
-          ) : list.length === 0 ? (
-            <Empty
-              icon={<Lightning size={30} />}
-              title="Todavía no hay automatizaciones"
-              text="Hacé que fonOS salude cuando el local está cerrado, o que etiquete solo a quien pregunta por plan canje."
-              action={isAdmin ? <Button onClick={() => editor.start(BLANK, true)}>Crear automatización</Button> : undefined}
-            />
           ) : (
             <>
               {!isAdmin && <ReadOnlyNote />}
-              <Group footer="Se revisan en orden cada vez que un cliente manda un mensaje. Las apagadas no hacen nada.">
+              {followUps.row}
+              {automations.isPending ? (
+                <ListSkeleton rows={3} />
+              ) : automations.isError ? (
+                <LoadError error={automations.error} onRetry={() => void automations.refetch()} />
+              ) : list.length === 0 ? (
+                <Empty
+                  icon={<Lightning size={30} />}
+                  title="Cuando llega un mensaje"
+                  text="Hacé que fonOS salude cuando el local está cerrado, o que etiquete solo a quien pregunta por plan canje."
+                  action={isAdmin ? <Button onClick={() => editor.start(BLANK, true)}>Crear automatización</Button> : undefined}
+                />
+              ) : (
+              <Group title="Cuando llega un mensaje" footer="Se revisan en orden cada vez que un cliente manda un mensaje. Las apagadas no hacen nada.">
                 {list.map((a) => (
                   <ToggleRow
                     key={a.id}
@@ -302,6 +315,7 @@ export function AutomatizacionesSheet({ open, onOpenChange }: SectionProps) {
                 ))}
                 {isAdmin && <AddRow label="Crear automatización" onClick={() => editor.start(BLANK, true)} />}
               </Group>
+              )}
             </>
           )}
         </Pane>

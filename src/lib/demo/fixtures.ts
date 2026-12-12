@@ -16,7 +16,7 @@ export interface DemoDb {
   stock_items: Row[]; payment_plans: Row[]; promotions: Row[]; sales: Row[]; sale_items: Row[]; sale_payments: Row[]
   supplier_ledger: Row[]; supplier_settlements: Row[]; purchase_orders: Row[]; purchase_order_items: Row[]
   channels: Row[]; conversations: Row[]; messages: Row[]; tags: Row[]; conversation_tags: Row[]; quick_replies: Row[]
-  automations: Row[]; ai_drafts: Row[]; api_keys: Row[]
+  automations: Row[]; follow_ups: Row[]; ai_drafts: Row[]; api_keys: Row[]
 }
 
 let counter = 0
@@ -43,13 +43,15 @@ export function buildDemoDb(): DemoDb {
           payment: 'Efectivo en dólares o pesos, transferencia y tarjeta en cuotas.', shipping: 'Retiro en el local o envío a todo el país.',
         },
         ai: { enabled: true, mode: 'suggest', tone: 'cercano', auto_tag: true },
+        // Abierto a la hora en que se lo mire: si no, de noche el demo no mostraría ningún toque.
+        followups: { enabled: true, mode: 'review', from: Math.min(9, new Date().getHours()), to: Math.max(21, new Date().getHours() + 1), sundays: true },
       },
     }],
     memberships: [{ org_id: org, user_id: DEMO_USER_ID, role: 'owner', display_name: 'Ignacio', email: 'demo@fonos.app', created_at: ago(40 * D) }],
     fx_readings: [], accounts: [], account_movements: [], contacts: [], suppliers: [], supplier_sources: [], price_lists: [],
     price_list_items: [], stock_items: [], payment_plans: [], promotions: [], sales: [], sale_items: [], sale_payments: [],
     supplier_ledger: [], supplier_settlements: [], purchase_orders: [], purchase_order_items: [], channels: [], conversations: [],
-    messages: [], tags: [], conversation_tags: [], quick_replies: [], automations: [], ai_drafts: [], api_keys: [],
+    messages: [], tags: [], conversation_tags: [], quick_replies: [], automations: [], follow_ups: [], ai_drafts: [], api_keys: [],
   }
 
   // Dólar: 14 días hábiles con varias lecturas (el de hoy sube durante el día).
@@ -273,10 +275,10 @@ export function buildDemoDb(): DemoDb {
   )
 
   // Chats de clientes.
-  chat({ name: 'Agustina Denhoff', phone: '+5493515551201', wa_id: '5493515551201' }, 'whatsapp',
+  chat({ name: 'Agustina Ledesma', phone: '+5493515551201', wa_id: '5493515551201' }, 'whatsapp',
     [['in', 'Hola! Buen día 🙌', 5 * MIN], ['in', 'Tienen el iPhone 16 Pro de 256? En qué colores?', 4 * MIN]],
     { intent: 'consulta_precio', summary: 'Pregunta por iPhone 16 Pro 256 y colores' }, [[tPrecio, 'ai']])
-  chat({ name: 'Leonel Machado', phone: '+5493515551202', wa_id: '5493515551202' }, 'whatsapp',
+  chat({ name: 'Lautaro Méndez', phone: '+5493515551202', wa_id: '5493515551202' }, 'whatsapp',
     [['in', 'Buenas! Cuánto está el 15 de 128gb?', 27 * MIN], ['in', 'Y en cuotas se puede?', 26 * MIN]],
     { intent: 'cuotas', summary: 'Quiere el iPhone 15 de 128 en cuotas' }, [[tPrecio, 'ai'], [tCuotas, 'ai']])
   chat({ name: 'Martina Roldán', ig_id: '17841400000000001', ig_username: 'marti.roldan' }, 'instagram',
@@ -305,6 +307,40 @@ export function buildDemoDb(): DemoDb {
     [['in', 'Buenas, tenés usados? Busco algo hasta 500 dólares', 49 * H]], { intent: 'consulta_precio' }, [[tPrecio, 'ai']])
   chat({ name: 'Lucía Moyano', ig_id: '17841400000000003', ig_username: 'lu.moyano' }, 'instagram',
     [['in', 'Hacen envíos a Río Cuarto?', 28 * H], ['out', '¡Hola Lu! Sí, enviamos a todo el país por correo con seguro. A Río Cuarto llega en 24 a 48 h.', 27.7 * H], ['in', 'Buenísimo, gracias!! 🙏', 27.5 * H]])
+
+
+  // Seguimientos: gente que preguntó, le contestamos y no escribió más.
+  const toque = (c: { conv: Row }, anchorAgo: number, step: number, lastTouchAgo: number | null) => {
+    const msgs = db.messages.filter((m) => m.conversation_id === c.conv.id && m.direction === 'outbound')
+    db.follow_ups.push({
+      id: id('sg'), org_id: org, conversation_id: c.conv.id, status: 'active', anchor_message_id: msgs[0]?.id ?? null, anchor_at: ago(anchorAgo),
+      step, touches: step, last_touch_at: lastTouchAgo === null ? null : ago(lastTouchAgo), last_touch_message_id: null, next_at: null, claimed_at: null,
+      reason: null, ended_at: null, created_at: ago(anchorAgo), updated_at: ago(lastTouchAgo ?? anchorAgo),
+    })
+  }
+  const ia = { sender: 'ai' }
+  toque(chat({ name: 'Rocío Maldonado', phone: '+5493515551209', wa_id: '5493515551209' }, 'whatsapp',
+    [['in', 'Hola! Cuánto sale el 16 pro de 256?', 4.4 * H], ['out', `¡Hola Ro! El iPhone 16 Pro de 256 GB está USD 1.160, o $ ${Math.round((1160 * FX) / 1000).toLocaleString('es-AR')}.000 por transferencia. Lo tenemos en Desierto para retirar hoy 🙌`, 4.2 * H]],
+    { intent: 'consulta_precio', summary: 'Pregunta por el iPhone 16 Pro de 256' }, [[tPrecio, 'ai']]), 4.2 * H, 0, null)
+  toque(chat({ name: 'Joaquín Peralta', phone: '+5493515551210', wa_id: '5493515551210' }, 'whatsapp',
+    [['in', 'Buenas, toman un 14 en parte de pago por el 17?', 22.4 * H], ['out', 'Sí, lo tomamos. El iPhone 17 de 256 GB está USD 985. ¿Qué batería tiene el tuyo y en qué estado está?', 22.2 * H], ['out', '¡Hola Joaquín! ¿Pudiste ver lo que te pasé del iPhone 17? Cualquier duda te la respondo por acá.', 19 * H, ia]],
+    { intent: 'canje', summary: 'Quiere el 17 entregando un iPhone 14' }, [[tCanje, 'automation']]), 22.2 * H, 1, 19 * H)
+  toque(chat({ name: 'Milagros Cáceres', ig_id: '17841400000000004', ig_username: 'mili.caceres' }, 'instagram',
+    [['in', 'Tenés el apple watch series 10?', 75 * H], ['out', '¡Hola Mili! Sí, el Apple Watch Series 10 de 46 mm está USD 480. ¿Lo buscás en negro?', 74.8 * H], ['out', '¡Hola Milagros! ¿Llegaste a ver lo que te mandé del Apple Watch Series 10? Si te quedó alguna duda, decime.', 71 * H, ia], ['out', '¡Hola Milagros! ¿Cómo venís con el Apple Watch Series 10? Si te falta algún dato para decidir, decime y te lo paso.', 54 * H, ia]],
+    { intent: 'consulta_precio', summary: 'Pregunta por el Apple Watch Series 10' }, [[tPrecio, 'ai']]), 74.8 * H, 2, 54 * H)
+  toque(chat({ name: 'Bruno Arce', phone: '+5493515551211', wa_id: '5493515551211' }, 'whatsapp',
+    [['in', 'Hola, precio del macbook air?', 46 * MIN], ['out', '¡Hola Bruno! La MacBook Air 13" M4 de 16/256 está USD 1.150. ¿La querés para estudiar o para trabajar?', 40 * MIN]],
+    { intent: 'consulta_precio', summary: 'Pregunta por la MacBook Air' }, [[tPrecio, 'ai']]), 40 * MIN, 0, null)
+  // Lo que ya pasó, para ver cómo vienen: contestaron, compraron o no hubo caso.
+  ;(['replied', 'won', 'done', 'replied', 'replied', 'done', 'won', 'replied', 'done', 'replied', 'done'] as const).forEach((status, i) => {
+    const when = (3 + i * 2) * D
+    db.follow_ups.push({
+      id: id('sg'), org_id: org, conversation_id: db.conversations[i % 8].id, status, anchor_message_id: null, anchor_at: ago(when + 5 * H), step: 1 + (i % 3),
+      touches: 1 + (i % 3), last_touch_at: ago(when), last_touch_message_id: null, next_at: null, claimed_at: null,
+      reason: status === 'won' ? 'Compró' : status === 'replied' ? 'Contestó' : 'Sin respuesta', ended_at: ago(when - 2 * H), created_at: ago(when + 5 * H), updated_at: ago(when - 2 * H),
+      ...(status === 'won' ? { usd: i === 1 ? 985 : 855 } : {}),
+    })
+  })
 
   return db
 }

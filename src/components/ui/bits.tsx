@@ -7,6 +7,7 @@ import { DropdownMenu } from 'radix-ui'
 import { useMotionValueEvent, useSpring } from 'motion/react'
 import { InstagramLogo, WhatsappLogo } from '@phosphor-icons/react'
 import { cn, hash, initials, num } from '@/lib/utils'
+import { MARCA } from './marca'
 
 // ── Avatar ───────────────────────────────────────────────────────────────────
 const GRADIENTS: [string, string][] = [
@@ -171,8 +172,26 @@ export function MenuLabel({ children }: { children: ReactNode }) {
   return <DropdownMenu.Label className="px-3 pt-2 pb-1 text-[12px] leading-4 text-ink-2">{children}</DropdownMenu.Label>
 }
 
-// ── Logo de fonOS ────────────────────────────────────────────────────────────
+// ── La marca ────────────────────────────────────────────────────────────────
+/** El logotipo de fonOS. Toma el color del texto; el tamaño se da por el alto (`h-8`). */
+export function Wordmark({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox={MARCA.box}
+      role="img"
+      aria-label="fonOS"
+      fill="currentColor"
+      fillRule="evenodd"
+      className={cn('block h-7 w-auto shrink-0', className)}
+    >
+      <path d={MARCA.path} />
+    </svg>
+  )
+}
+
+/** Las «OS» del logotipo en un cuadrado: para lugares chicos, donde la marca entera no se lee. */
 export function Logo({ size = 36, className }: { size?: number; className?: string }) {
+  const width = size * 0.68
   return (
     <span
       className={cn('relative inline-grid shrink-0 place-items-center overflow-hidden text-white', className)}
@@ -180,25 +199,13 @@ export function Logo({ size = 36, className }: { size?: number; className?: stri
         width: size,
         height: size,
         borderRadius: size * 0.28,
-        background: 'linear-gradient(135deg, #3b9bff 0%, #0a62ff 50%, #5a3df5 100%)',
-        boxShadow: 'inset 0 1px 0 rgba(255,255,255,.45), inset 0 -1px 0 rgba(0,0,0,.18)',
+        background: 'radial-gradient(95% 75% at 30% -12%, rgba(255,255,255,.2), transparent), linear-gradient(180deg, #2a2a2e, #070709)',
+        boxShadow: 'inset 0 0 0 0.5px rgba(255,255,255,.2), inset 0 1px 0 rgba(255,255,255,.14)',
       }}
     >
-      <svg viewBox="0 0 512 512" width={size} height={size} aria-hidden>
-        {/* un teléfono con su isla: el mismo dibujo del ícono de la app */}
-        <rect x="169" y="99" width="174" height="314" rx="50" fill="none" stroke="currentColor" strokeWidth="26" />
-        <rect x="223" y="136" width="66" height="22" rx="11" fill="currentColor" />
-        <circle cx="256" cy="288" r="35" fill="currentColor" />
+      <svg viewBox={MARCA.os.box} width={width} height={width / MARCA.os.ratio} fill="currentColor" fillRule="evenodd" aria-hidden>
+        <path d={MARCA.path} />
       </svg>
-      <span aria-hidden className="pointer-events-none absolute inset-0 bg-[radial-gradient(120%_80%_at_30%_-10%,rgba(255,255,255,.4),transparent_55%)]" />
-    </span>
-  )
-}
-
-export function Wordmark({ className }: { className?: string }) {
-  return (
-    <span className={cn('font-rounded text-[19px] leading-none font-bold tracking-[-0.03em]', className)}>
-      fon<span className="text-tint">OS</span>
     </span>
   )
 }

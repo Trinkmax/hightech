@@ -5,23 +5,25 @@
 // scrollear; después el buscador, los filtros, «Por responder» y las filas.
 
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { useRouter } from 'next/navigation'
 import { ContextMenu } from 'radix-ui'
 import {
-  Archive, ArrowCounterClockwise, BellSlash, ChatCircleDots, Check, DotsThree, Envelope, EnvelopeOpen, Lightning, Plus,
-  PushPin, PushPinSlash, Tag as TagIcon, Truck,
+  Archive, ArrowCounterClockwise, BellSlash, ChatCircleDots, Check, ClockCountdown, DotsThree, Envelope, EnvelopeOpen, Lightning, Plus, PushPin, PushPinSlash, Tag as TagIcon, Truck,
 } from '@phosphor-icons/react'
 import type { Pilas } from '@/lib/chats/pending'
 import { resumenDePilas } from '@/lib/chats/pending'
 import { useChatActions } from '@/lib/data/chats'
 import { useTags } from '@/lib/data/core'
 import type { Conversation, Tag } from '@/lib/db/types'
-import { chatListTime, cn, matches } from '@/lib/utils'
+import { chatListTime, cn, matches, plural } from '@/lib/utils'
+import type { FollowUp } from '@/lib/data/followups'
 import { Avatar, Menu, MenuItem, MenuSeparator } from '@/components/ui/bits'
 import { GlassButton } from '@/components/ui/button'
 import { Chips } from '@/components/ui/controls'
 import { SearchField } from '@/components/ui/field'
 import { Empty, SkeletonRows } from '@/components/ui/list'
 import { nameOf, previewOf, TagPills, Ticks } from './piezas'
+import { cuando } from './seguimiento'
 
 const ITEM =
   'flex h-11 cursor-default items-center gap-3 rounded-[14px] px-3 text-[17px] outline-none select-none data-[highlighted]:bg-fill-3 lg:h-8 lg:rounded-[10px] lg:px-2.5 lg:text-[13.5px]'
@@ -36,9 +38,11 @@ function CtxItem({ children, icon, onSelect, destructive }: { children: React.Re
 }
 
 const Row = memo(function Row({
-  c, selected, tags, onOpen,
+  c, selected, tags, meta, onOpen,
 }: {
   c: Conversation
+  /** Reemplaza a las etiquetas: en «En seguimiento», cuándo es el próximo toque. */
+  meta?: string
   selected: boolean
   tags: Tag[]
   onOpen: (id: string) => void
@@ -88,7 +92,13 @@ const Row = memo(function Row({
                 )}
               </span>
             </span>
-            {own.length > 0 && <TagPills tags={own} className="mt-1" />}
+            {meta ? (
+              <span className="mt-1 flex items-center gap-1 text-[13px] leading-[17px] font-medium text-wa-accent lg:text-[12px]">
+                <ClockCountdown size={14} weight="fill" className="shrink-0" /> <span className="truncate">{meta}</span>
+              </span>
+            ) : (
+              own.length > 0 && <TagPills tags={own} className="mt-1" />
+            )}
           </span>
         </button>
       </ContextMenu.Trigger>
@@ -136,9 +146,12 @@ const Row = memo(function Row({
 })
 
 export function ChatList({
-  conversations, loading, selectedId, pilas, now, onOpen, onOpenPending, onNewChat, pendingActive,
+  conversations, followUps, loading, selectedId, pilas, toques, now, onOpen, onOpenPending, onNewChat, pendingActive,
 }: {
   conversations: Conversation[]
+  /** Los seguimientos en curso, y cuántos hay que mandar ahora. */
+  followUps: FollowUp[]
+  toques: number
   loading: boolean
   selectedId: string | null
   pilas: Pilas
@@ -166,6 +179,8 @@ export function ChatList({
     return () => io.disconnect()
   }, [])
 
+  const router = useRouter()
+  const following = useMemo(() => new Map(followUps.map((f) => [f.conversation_id, f])), [followUps])
   const { visible, counts, archivedCount } = useMemo(() => {
     const active = conversations.filter((c) => !c.archived)
     const archived = conversations.filter((c) => c.archived)
@@ -175,6 +190,7 @@ export function ChatList({
     const list = base
       .filter((c) => {
         if (filter === 'no_leidos') return c.unread_count > 0
+        if (filter === 'seguimiento') return following.has(c.id)
         if (filter === 'clientes') return c.kind === 'customer'
         if (filter === 'proveedores') return c.kind === 'supplier'
         if (filter === 'whatsapp' || filter === 'instagram') return c.platform === filter
@@ -182,7 +198,7 @@ export function ChatList({
         return true
       })
       .filter((c) => matches(`${nameOf(c)} ${c.contact?.phone ?? ''} ${c.contact?.ig_username ?? ''} ${c.last_message_preview ?? ''}`, query))
-      .sort((a, b) => Number(b.pinned) - Number(a.pinned) || Date.parse(b.last_message_at ?? b.created_at) - Date.parse(a.last_message_at ?? a.created_at))
+      .sort((a, b) => (filter === 'seguimiento' ? (following.get(a.id)?.plan?.at ?? Infinity) - (following.get(b.id)?.plan?.at ?? Infinity) : 0) || Number(b.pinned) - Number(a.pinned) || Date.parse(b.last_message_at ?? b.created_at) - Date.parse(a.last_message_at ?? a.created_at))
     return {
       visible: list,
       archivedCount: archived.length,
@@ -193,12 +209,24 @@ export function ChatList({
         tags: usedTags,
       },
     }
-  }, [conversations, filter, query, showArchived])
+  }, [conversations, filter, following, query, showArchived])
 
-  const waiting = pilas.paraResponder.length
+  const waiting = pilas.paraResponder.length + toques
+  const resumen = toques === 0
+    ? resumenDePilas(pilas, now)
+    : pilas.paraResponder.length === 0
+      ? `${plural(toques, 'toque', 'toques')} para mandar`
+      : `${plural(pilas.paraResponder.length, 'persona espera', 'personas esperan')} · ${plural(toques, 'toque', 'toques')}`
+  const metaDe = (id: string) => {
+    const f = filter === 'seguimiento' ? following.get(id) : undefined
+    if (!f) return undefined
+    if (f.status === 'paused') return 'En pausa'
+    return f.plan ? `Toque ${f.plan.step + 1} de ${Math.max(f.plan.total, f.plan.step + 1)} · ${cuando(f.plan.at, now)}` : `${plural(f.touches, 'toque hecho', 'toques hechos')}, sin respuesta`
+  }
   const chips = [
     { value: 'todos', label: 'Todos' },
     { value: 'no_leidos', label: 'No leídos', count: counts.unread > 99 ? '99+' : counts.unread },
+    ...(following.size ? [{ value: 'seguimiento', label: 'En seguimiento', count: following.size }] : []),
     { value: 'clientes', label: 'Clientes' },
     ...(counts.suppliers ? [{ value: 'proveedores', label: 'Proveedores', count: counts.suppliers }] : []),
     ...(counts.instagram ? [{ value: 'instagram', label: 'Instagram' }, { value: 'whatsapp', label: 'WhatsApp' }] : []),
@@ -215,7 +243,7 @@ export function ChatList({
           <Menu
             align="start"
             trigger={
-              <GlassButton label="Opciones" className="pointer-events-auto">
+              <GlassButton label="Opciones" className="pointer-events-auto lg:order-2">
                 <DotsThree size={24} weight="bold" />
               </GlassButton>
             }
@@ -233,18 +261,23 @@ export function ChatList({
             <MenuItem icon={<Truck size={17} />} onSelect={() => setFilter('proveedores')}>
               Chats de proveedores
             </MenuItem>
+            <MenuItem icon={<ClockCountdown size={17} />} onSelect={() => router.push('/ajustes?s=automatizaciones')}>
+              Automatizaciones
+            </MenuItem>
           </Menu>
+          {/* Compu: el título va en la misma línea que los botones, como en las demás pantallas. */}
+          <h1 className="t-title2 hidden min-w-0 flex-1 truncate text-wa-text lg:order-1 lg:block">{showArchived ? 'Archivados' : 'Chats'}</h1>
           <p
             aria-hidden
             className={cn(
-              't-headline absolute inset-x-28 truncate text-center text-wa-text transition-[opacity,transform] duration-300 ease-[var(--ease-out)]',
+              't-headline absolute inset-x-28 truncate text-center text-wa-text transition-[opacity,transform] duration-300 ease-[var(--ease-out)] lg:hidden',
               collapsed ? 'translate-y-0 opacity-100' : 'translate-y-1.5 opacity-0',
             )}
           >
             {showArchived ? 'Archivados' : 'Chats'}
           </p>
-          <span className="flex-1" />
-          <GlassButton label="Por responder" onClick={onOpenPending} className="pointer-events-auto relative">
+          <span className="flex-1 lg:hidden" />
+          <GlassButton label="Por responder" onClick={onOpenPending} className="pointer-events-auto relative lg:order-3">
             <Lightning size={20} weight="fill" className={waiting > 0 ? 'text-wa-accent' : undefined} />
             {waiting > 0 && (
               <span className="nums absolute -top-1 -right-1 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-wa-accent px-1 text-[11px] leading-none font-semibold text-wa-on-accent">
@@ -252,16 +285,16 @@ export function ChatList({
               </span>
             )}
           </GlassButton>
-          <GlassButton label="Nuevo chat" onClick={onNewChat} tinted className="pointer-events-auto" style={{ '--glass-tint': 'var(--wa-accent)', color: 'var(--wa-on-accent)' } as React.CSSProperties}>
+          <GlassButton label="Nuevo chat" onClick={onNewChat} tinted className="pointer-events-auto lg:order-4" style={{ '--glass-tint': 'var(--wa-accent)', color: 'var(--wa-on-accent)' } as React.CSSProperties}>
             <Plus size={22} weight="bold" />
           </GlassButton>
         </div>
       </div>
 
-      <div className="px-4 pt-[calc(env(safe-area-inset-top,0px)+56px)] lg:px-3 lg:pt-[62px]">
-        <h1 className="t-large text-wa-text lg:text-[26px] lg:leading-8">{showArchived ? 'Archivados' : 'Chats'}</h1>
+      <div className="px-4 pt-[calc(env(safe-area-inset-top,0px)+56px)] lg:px-3 lg:pt-[58px]">
+        <h1 className="t-large text-wa-text lg:hidden">{showArchived ? 'Archivados' : 'Chats'}</h1>
         <div ref={sentinel} aria-hidden className="h-px" />
-        <SearchField value={query} onChange={setQuery} placeholder="Buscar" tone="wa" className="mt-2" />
+        <SearchField value={query} onChange={setQuery} placeholder="Buscar" tone="wa" className="mt-2 lg:mt-0" />
         <Chips tone="wa" value={filter} onChange={setFilter} options={chips} className="mt-3 lg:-mx-3 lg:px-3" />
       </div>
 
@@ -287,7 +320,7 @@ export function ChatList({
               <span className="flex min-w-0 flex-1 items-center gap-2 border-b border-wa-divider py-[9px] pr-4 lg:pr-3">
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[17px] leading-[22px] font-semibold text-wa-text lg:text-[15px] lg:leading-5">Por responder</span>
-                  <span className="mt-px block truncate text-[15px] leading-5 text-wa-text-2 lg:text-[13px] lg:leading-[18px]">{resumenDePilas(pilas, now)}</span>
+                  <span className="mt-px block truncate text-[15px] leading-5 text-wa-text-2 lg:text-[13px] lg:leading-[18px]">{resumen}</span>
                 </span>
                 {waiting > 0 && (
                   <span className="nums grid h-6 min-w-6 shrink-0 place-items-center rounded-full bg-wa-accent px-2 text-[13px] leading-none font-semibold text-wa-on-accent">
@@ -321,7 +354,7 @@ export function ChatList({
             text={query ? 'Probá con otro nombre o número.' : showArchived ? undefined : 'Cuando conectes WhatsApp e Instagram, los mensajes de tus clientes van a aparecer acá.'}
           />
         ) : (
-          visible.map((c) => <Row key={c.id} c={c} selected={c.id === selectedId} tags={tags} onOpen={onOpen} />)
+          visible.map((c) => <Row key={c.id} c={c} selected={c.id === selectedId} tags={tags} meta={metaDe(c.id)} onOpen={onOpen} />)
         )}
       </div>
     </div>
