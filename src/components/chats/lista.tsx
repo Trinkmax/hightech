@@ -12,13 +12,14 @@ import {
 } from '@phosphor-icons/react'
 import type { Pilas } from '@/lib/chats/pending'
 import { resumenDePilas } from '@/lib/chats/pending'
-import { useChatActions } from '@/lib/data/chats'
+import { useChatActions, useOlderConversations } from '@/lib/data/chats'
 import { useTags } from '@/lib/data/core'
+import { useChannels } from '@/lib/data/settings'
 import type { Conversation, Tag } from '@/lib/db/types'
 import { chatListTime, cn, matches, plural } from '@/lib/utils'
 import type { FollowUp } from '@/lib/data/followups'
 import { Avatar, Menu, MenuItem, MenuSeparator } from '@/components/ui/bits'
-import { GlassButton } from '@/components/ui/button'
+import { GlassButton, Spinner } from '@/components/ui/button'
 import { Chips } from '@/components/ui/controls'
 import { SearchField } from '@/components/ui/field'
 import { Empty, SkeletonRows } from '@/components/ui/list'
@@ -60,7 +61,8 @@ const Row = memo(function Row({
           type="button"
           onClick={() => onOpen(c.id)}
           className={cn(
-            'group flex w-full items-stretch gap-3 pl-4 text-left outline-offset-[-2px] transition-colors duration-100 [-webkit-touch-callout:none] active:bg-[var(--wa-selected)] lg:pl-3',
+            // Con cientos de chats, lo que no está en pantalla no se dibuja.
+            'group flex w-full items-stretch gap-3 pl-4 text-left outline-offset-[-2px] [contain-intrinsic-size:auto_76px] [content-visibility:auto] transition-colors duration-100 [-webkit-touch-callout:none] active:bg-[var(--wa-selected)] lg:pl-3',
             selected ? 'bg-[var(--wa-selected)]' : 'hoverable:hover:bg-[color-mix(in_srgb,var(--wa-selected)_55%,transparent)]',
           )}
         >
@@ -145,6 +147,40 @@ const Row = memo(function Row({
   )
 })
 
+/** Mientras llegan los chats que ya estaban en el celular. */
+function PhoneHistory() {
+  const { data: channels = [] } = useChannels()
+  const running = channels.find((c) => c.history_status === 'running')
+  if (!running) return null
+  const pct = Math.max(3, Math.min(100, running.history_progress))
+  return (
+    <div className="mx-4 mt-3 animate-fade rounded-[16px] bg-wa-field px-3.5 py-3 lg:mx-3" role="status">
+      <p className="flex items-baseline justify-between gap-3 text-[14.5px] leading-[19px] font-medium text-wa-text lg:text-[13px]">
+        Trayendo los chats del celular <span className="nums text-wa-text-2">{running.history_progress} %</span>
+      </p>
+      <span className="mt-2 block h-1 overflow-hidden rounded-full bg-[var(--wa-divider)]">
+        <span className="block h-full origin-left rounded-full bg-wa-accent transition-transform duration-700 ease-[var(--ease-out)]" style={{ transform: `scaleX(${pct / 100})` }} />
+      </span>
+      <p className="mt-2 text-[12.5px] leading-4 text-wa-text-2">Dejá WhatsApp Business abierto en ese celular hasta que termine.</p>
+    </div>
+  )
+}
+
+/** El final de la lista: al acercarse, pide los chats anteriores. */
+function LoadMore({ onNear }: { onNear: () => void }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const call = useRef(onNear)
+  useEffect(() => { call.current = onNear })
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const io = new IntersectionObserver(([e]) => { if (e.isIntersecting) call.current() }, { rootMargin: '600px 0px' })
+    io.observe(el)
+    return () => io.disconnect()
+  }, [])
+  return <div ref={ref} className="grid h-16 place-items-center text-wa-text-3"><Spinner size={20} /></div>
+}
+
 export function ChatList({
   conversations, followUps, loading, selectedId, pilas, toques, now, onOpen, onOpenPending, onNewChat, pendingActive,
 }: {
@@ -210,6 +246,14 @@ export function ChatList({
       },
     }
   }, [conversations, filter, following, query, showArchived])
+
+  // Los que la lista no trae: al buscar, en toda la base; si no, al llegar al final.
+  const { older, busy, more, loadMore } = useOlderConversations(showArchived ? '' : query)
+  const extra = useMemo(() => {
+    if (showArchived || filter !== 'todos') return []
+    const here = new Set(conversations.map((c) => c.id))
+    return older.filter((c) => !here.has(c.id) && !c.archived)
+  }, [conversations, filter, older, showArchived])
 
   const waiting = pilas.paraResponder.length + toques
   const resumen = toques === 0
@@ -298,6 +342,7 @@ export function ChatList({
         <Chips tone="wa" value={filter} onChange={setFilter} options={chips} className="mt-3 lg:-mx-3 lg:px-3" />
       </div>
 
+      {!showArchived && <PhoneHistory />}
       <div className="mt-2 pb-[var(--tabbar-space)] lg:pb-4">
         {!showArchived && filter === 'todos' && !query && (
           <>
@@ -347,14 +392,18 @@ export function ChatList({
 
         {loading ? (
           <SkeletonRows rows={8} />
-        ) : visible.length === 0 ? (
-          <Empty
+        ) : visible.length + extra.length === 0 ? (
+          query && busy ? <SkeletonRows rows={4} /> : <Empty
             icon={<ChatCircleDots size={30} weight="fill" />}
             title={query ? 'Sin resultados' : showArchived ? 'No hay chats archivados' : 'Todavía no hay chats'}
             text={query ? 'Probá con otro nombre o número.' : showArchived ? undefined : 'Cuando conectes WhatsApp e Instagram, los mensajes de tus clientes van a aparecer acá.'}
           />
         ) : (
-          visible.map((c) => <Row key={c.id} c={c} selected={c.id === selectedId} tags={tags} meta={metaDe(c.id)} onOpen={onOpen} />)
+          <>
+            {visible.map((c) => <Row key={c.id} c={c} selected={c.id === selectedId} tags={tags} meta={metaDe(c.id)} onOpen={onOpen} />)}
+            {extra.map((c) => <Row key={c.id} c={c} selected={c.id === selectedId} tags={tags} onOpen={onOpen} />)}
+            {more && !showArchived && filter === 'todos' && !query && <LoadMore key={older.length} onNear={loadMore} />}
+          </>
         )}
       </div>
     </div>

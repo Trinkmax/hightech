@@ -4,7 +4,7 @@
 // mensaje y las etiquetas. Los adjuntos (fotos, audios…) están en media.tsx.
 
 import { memo, type ReactNode } from 'react'
-import { ArrowBendUpRight, Camera, Clock, File as FileIcon, MapPin, Microphone, Sparkle, VideoCamera, WarningCircle } from '@phosphor-icons/react'
+import { ArrowBendUpRight, Camera, Clock, File as FileIcon, MapPin, Microphone, Paperclip, Sparkle, VideoCamera, WarningCircle } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import type { Conversation, Tag } from '@/lib/db/types'
 import { cn, formatPhone } from '@/lib/utils'
@@ -106,6 +106,8 @@ export function previewOf(c: Pick<Conversation, 'last_message_type' | 'last_mess
       return { icon: <MapPin size={16} weight="fill" className={cls} />, text: text || 'Ubicación' }
     case 'sticker':
       return { icon: null, text: 'Sticker' }
+    case 'media':
+      return { icon: <Paperclip size={15} weight="bold" className={cls} />, text: 'Archivo' }
     default:
       return { icon: null, text }
   }

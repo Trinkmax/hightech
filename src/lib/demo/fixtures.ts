@@ -113,8 +113,8 @@ export function buildDemoDb(): DemoDb {
   const chWa = id('ch')
   const chIg = id('ch')
   db.channels.push(
-    { id: chWa, org_id: org, platform: 'whatsapp', name: 'WhatsApp del local', display_id: '+54 9 351 555-0100', external_id: null, waba_id: null, graph_version: 'v24.0', status: 'disconnected', last_event_at: null, last_error: null },
-    { id: chIg, org_id: org, platform: 'instagram', name: 'Instagram', display_id: '@hightech.cba', external_id: null, waba_id: null, graph_version: 'v24.0', status: 'disconnected', last_event_at: null, last_error: null },
+    { id: chWa, org_id: org, platform: 'whatsapp', name: 'WhatsApp del local', display_id: '+54 9 351 555-0100', external_id: null, waba_id: null, graph_version: 'v24.0', status: 'disconnected', last_event_at: null, last_error: null, on_phone: false, history_status: null, history_progress: 0, history_at: null },
+    { id: chIg, org_id: org, platform: 'instagram', name: 'Instagram', display_id: '@hightech.cba', external_id: null, waba_id: null, graph_version: 'v24.0', status: 'disconnected', last_event_at: null, last_error: null, on_phone: false, history_status: null, history_progress: 0, history_at: null },
   )
 
   // Chats: un armador que deja la conversación igual que los disparadores de la base.
@@ -344,7 +344,9 @@ export function buildDemoDb(): DemoDb {
     [['in', 'Tenés el apple watch series 10?', 75 * H], ['out', '¡Hola Mili! Sí, el Apple Watch Series 10 de 46 mm está USD 480. ¿Lo buscás en negro?', 74.8 * H], ['out', '¡Hola Milagros! ¿Llegaste a ver lo que te mandé del Apple Watch Series 10? Si te quedó alguna duda, decime.', 71 * H, ia], ['out', '¡Hola Milagros! ¿Cómo venís con el Apple Watch Series 10? Si te falta algún dato para decidir, decime y te lo paso.', 54 * H, ia]],
     { intent: 'consulta_precio', summary: 'Pregunta por el Apple Watch Series 10' }, [[tPrecio, 'ai']]), 74.8 * H, 2, 54 * H)
   toque(chat({ name: 'Bruno Arce', phone: '+5493515551211', wa_id: '5493515551211' }, 'whatsapp',
-    [['in', 'Hola, precio del macbook air?', 46 * MIN], ['out', '¡Hola Bruno! La MacBook Air 13" M4 de 16/256 está USD 1.150. ¿La querés para estudiar o para trabajar?', 40 * MIN]],
+    // Lo de hace dos meses ya estaba en el celular del local: vino el texto, no los archivos.
+    [['in', 'Buenas! Impecable el iPhone 13, gracias', 64 * D], ['in', 'Así quedó con la funda', 64 * D - 4 * MIN, { type: 'image', media_meta: { on_phone: true } }], ['out', null, 64 * D - 20 * MIN, { type: 'audio', media_meta: { on_phone: true } }],
+      ['in', 'Hola, precio del macbook air?', 46 * MIN], ['out', '¡Hola Bruno! La MacBook Air 13" M4 de 16/256 está USD 1.150. ¿La querés para estudiar o para trabajar?', 40 * MIN]],
     { intent: 'consulta_precio', summary: 'Pregunta por la MacBook Air' }, [[tPrecio, 'ai']]), 40 * MIN, 0, null)
   // Lo que ya pasó, para ver cómo vienen: contestaron, compraron o no hubo caso.
   ;(['replied', 'won', 'done', 'replied', 'replied', 'done', 'won', 'replied', 'done', 'replied', 'done'] as const).forEach((status, i) => {

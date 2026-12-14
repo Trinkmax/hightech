@@ -8,7 +8,7 @@ export const COLUMNS: Record<string, readonly string[]> = {
   ai_drafts: ['conversation_id', 'org_id', 'body', 'model', 'based_on_message_at', 'created_at'],
   api_keys: ['id', 'org_id', 'name', 'prefix', 'key_hash', 'last_used_at', 'revoked_at', 'created_by', 'created_at'],
   automations: ['id', 'org_id', 'name', 'description', 'trigger', 'actions', 'is_active', 'runs_count', 'last_run_at', 'created_at'],
-  channels: ['id', 'org_id', 'platform', 'name', 'external_id', 'display_id', 'waba_id', 'graph_version', 'status', 'last_event_at', 'last_error', 'created_at'],
+  channels: ['id', 'org_id', 'platform', 'name', 'external_id', 'display_id', 'waba_id', 'graph_version', 'status', 'last_event_at', 'last_error', 'created_at', 'on_phone', 'history_status', 'history_progress', 'history_at'],
   contacts: ['id', 'org_id', 'name', 'phone', 'wa_id', 'wa_user_id', 'wa_username', 'merged_into', 'ig_id', 'ig_username', 'email', 'avatar_url', 'notes', 'kind', 'created_at', 'updated_at'],
   conversation_tags: ['conversation_id', 'tag_id', 'org_id', 'source', 'created_at'],
   conversations: ['id', 'org_id', 'channel_id', 'contact_id', 'platform', 'kind', 'supplier_id', 'title', 'status', 'unread_count', 'pinned', 'archived', 'muted', 'last_message_at', 'last_message_preview', 'last_message_dir', 'last_message_type', 'last_message_status', 'last_inbound_at', 'waiting_since', 'snoozed_until', 'assigned_to', 'ai_mode', 'intent', 'summary', 'reads_lists', 'created_at', 'updated_at'],

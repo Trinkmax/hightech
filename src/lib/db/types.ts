@@ -411,6 +411,12 @@ export interface Channel {
   status: 'disconnected' | 'connected' | 'error'
   last_event_at: string | null
   last_error: string | null
+  /** El número sigue andando también en la app de WhatsApp Business. */
+  on_phone: boolean
+  /** Los chats que ya estaban en el celular: null si no se pidieron. */
+  history_status: 'running' | 'done' | 'declined' | null
+  history_progress: number
+  history_at: string | null
 }
 
 export interface Tag {

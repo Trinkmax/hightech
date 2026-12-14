@@ -19,6 +19,10 @@ const STEPS: { title: string; text: string }[] = [
     text: 'En «Configuración de la aplicación → Información básica» cargá la dirección de tu política de privacidad y después tocá «Publicar». Sin publicar, Meta no entrega los mensajes de tus clientes.',
   },
   {
+    title: 'Sumá el número del local',
+    text: 'En «Casos de uso → WhatsApp → Configuración de producción», tocá «Añadir número de teléfono». Si ya lo usás en WhatsApp Business, Meta lo reconoce: escaneá el código desde ese celular, elegí compartir los chats, y queda en los dos lados.',
+  },
+  {
     title: 'Creá un usuario del sistema',
     text: 'En la configuración del negocio, «Usuarios del sistema → Añadir». Asignale la app, la cuenta de WhatsApp y la cuenta de mensajes: son dos cuentas distintas, y las dos van con «Acceso total».',
   },
@@ -32,11 +36,11 @@ const STEPS: { title: string; text: string }[] = [
   },
   {
     title: 'Configurá el webhook en Meta',
-    text: 'En tu app, «Casos de uso → WhatsApp → Configuración de producción», pegá la URL del webhook y ese token de verificación. Tocá «Verificar y guardar» y fijate que el campo «messages» figure suscrito.',
+    text: 'En tu app, «Casos de uso → WhatsApp → Configuración de producción», pegá la URL del webhook y ese token de verificación. Tocá «Verificar y guardar» y suscribí estos campos: messages, smb_message_echoes, smb_app_state_sync, history y account_update.',
   },
   {
     title: 'Cargá el canal y guardalo',
-    text: 'Agregá el WhatsApp acá, con el Phone number ID, el ID de la cuenta (WABA ID) y el token. Al guardar, fonOS lo prueba, activa los avisos de mensajes y te dice si falta algo.',
+    text: 'Agregá el WhatsApp acá, con el Phone number ID, el ID de la cuenta (WABA ID) y el token. Al guardar, fonOS lo prueba, activa los avisos de mensajes, trae los chats del celular y te dice si falta algo.',
   },
 ]
 
@@ -60,7 +64,7 @@ export function MetaGuia() {
         <Question size={22} weight="fill" className="shrink-0 text-tint" />
         <span className="min-w-0 flex-1">
           <span className="block text-[17px] leading-[22px] font-medium lg:text-[14px] lg:leading-5">Cómo conectar</span>
-          <span className="block text-[14px] leading-[19px] text-ink-2 lg:text-[12.5px] lg:leading-[17px]">Siete pasos, casi todos en Meta</span>
+          <span className="block text-[14px] leading-[19px] text-ink-2 lg:text-[12.5px] lg:leading-[17px]">Ocho pasos, casi todos en Meta</span>
         </span>
         <CaretDown size={15} weight="bold" className={cn('shrink-0 text-ink-3 transition-transform duration-200 ease-[var(--ease-out)]', open && 'rotate-180')} />
       </button>

@@ -53,11 +53,29 @@ const CHECK_ICON = {
   error: [XCircle, 'text-sys-red'],
 } as const
 
-/** Cómo está el canal, y un botón para probarlo contra Meta punto por punto. */
-function ChannelHealth({ channel, hasToken, onTest }: { channel: Channel; hasToken: boolean; onTest: () => Promise<ChannelReport> }) {
+/**
+ * Cómo está el canal, y un botón para probarlo contra Meta punto por punto. Si
+ * al número le falta registrarse en la API, el PIN se pide acá mismo.
+ */
+function ChannelHealth({
+  channel, hasToken, report, onTest,
+}: {
+  channel: Channel
+  hasToken: boolean
+  report: ChannelReport | null
+  onTest: (pin?: string) => Promise<unknown>
+}) {
   const now = useNow(60_000)
   const testing = useAction()
-  const [report, setReport] = useState<ChannelReport | null>(null)
+  const registering = useAction()
+  const [pin, setPin] = useState('')
+  const needsPin = !!report?.checks.some((c) => c.key === 'registro' && c.state === 'error')
+
+  const register = () => {
+    if (pin.length !== 6) return
+    // Salga bien o mal, el PIN no queda en pantalla.
+    void registering.run(() => onTest(pin)).then(() => setPin(''))
+  }
 
   return (
     <div className="rounded-[22px] bg-surface-2 px-4 py-3.5">
@@ -67,7 +85,9 @@ function ChannelHealth({ channel, hasToken, onTest }: { channel: Channel; hasTok
           {channel.status === 'error'
             ? (channel.last_error ?? 'Meta rechazó el último intento. Probá la conexión para ver qué falta.')
             : channel.status === 'connected'
-              ? channel.last_event_at
+              ? channel.history_status === 'running'
+                ? `Trayendo los chats del celular: ${channel.history_progress} %. Dejá WhatsApp Business abierto hasta que termine.`
+                : channel.last_event_at
                 ? `Funcionando: el último mensaje llegó ${timeAgo(channel.last_event_at, now)}.`
                 : 'Se termina de confirmar cuando llegue el primer mensaje.'
               : 'Falta el token de acceso para empezar a recibir mensajes.'}
@@ -86,6 +106,29 @@ function ChannelHealth({ channel, hasToken, onTest }: { channel: Channel; hasTok
           })}
         </ul>
       )}
+      {needsPin && (
+        <div className="mt-3.5 space-y-2.5 rounded-[16px] bg-fill-4 p-3.5">
+          <Field label="PIN de 6 números" hint="Elegilo vos y anotalo: Meta lo pide si alguna vez hay que volver a registrar este número.">
+            <Input
+              value={pin}
+              onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              onKeyDown={(e) => {
+                // Está dentro del formulario del canal: Enter registra, no guarda.
+                if (e.key !== 'Enter') return
+                e.preventDefault()
+                register()
+              }}
+              placeholder="••••••"
+              inputMode="numeric"
+              autoComplete="off"
+              className="nums font-mono tracking-[0.3em]"
+            />
+          </Field>
+          <Button type="button" block loading={registering.busy} disabled={pin.length !== 6 || testing.busy} onClick={register}>
+            Registrar el número
+          </Button>
+        </div>
+      )}
       {hasToken && (
         <Button
           type="button"
@@ -93,10 +136,8 @@ function ChannelHealth({ channel, hasToken, onTest }: { channel: Channel; hasTok
           block
           className="mt-3.5"
           loading={testing.busy}
-          onClick={() => {
-            setReport(null)
-            void testing.run(async () => setReport(await onTest()))
-          }}
+          disabled={registering.busy}
+          onClick={() => void testing.run(() => onTest())}
         >
           Probar conexión
         </Button>
@@ -106,15 +147,17 @@ function ChannelHealth({ channel, hasToken, onTest }: { channel: Channel; hasTok
 }
 
 export function CanalForm({
-  draft: d, patch, channel, hasToken, autoFocus, onTest, onTokenRemoved,
+  draft: d, patch, channel, hasToken, report, autoFocus, onTest, onTokenRemoved,
 }: {
   draft: ChannelDraft
   patch: (p: Partial<ChannelDraft>) => void
   /** El canal ya guardado (para mostrar cómo está). */
   channel: Channel | null
   hasToken: boolean
+  /** La última prueba contra Meta, si se hizo en esta visita. */
+  report: ChannelReport | null
   autoFocus?: boolean
-  onTest: () => Promise<ChannelReport>
+  onTest: (pin?: string) => Promise<unknown>
   /** Sin token el canal deja de estar conectado. */
   onTokenRemoved: () => unknown
 }) {
@@ -124,7 +167,7 @@ export function CanalForm({
 
   return (
     <>
-      {channel && <ChannelHealth channel={channel} hasToken={hasToken} onTest={onTest} />}
+      {channel && <ChannelHealth channel={channel} hasToken={hasToken} report={report} onTest={onTest} />}
 
       <Field label="Nombre" hint="Para reconocerlo en fonOS.">
         <Input

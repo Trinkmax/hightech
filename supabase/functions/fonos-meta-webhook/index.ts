@@ -21,17 +21,24 @@
 //
 // También llegan los «ecos»: lo que el negocio contesta desde su teléfono (la
 // app de Instagram o WhatsApp Business). Se guardan para que el chat no quede
-// «esperando respuesta», en segundo plano y sin disparar nada más.
+// «esperando respuesta», en segundo plano y sin disparar nada más (salvo una
+// lista reenviada en el chat que las lee: ver after.ts).
+//
+// Un número que sigue también en la app de WhatsApp Business manda además, una
+// vez, sus chats viejos y su agenda (past.ts), y avisa si se desconecta.
 // =============================================================================
 import { type Db, getSecret, runInBackground, serviceClient } from '../_shared/clients.ts'
 import { errText, fail, HttpError, installRejectionGuard, isUuid, readBody, safeEqual } from '../_shared/http.ts'
 import { type ChannelRef, fetchInstagramProfile, metaErrorText, verifySignature } from '../_shared/meta.ts'
 import { type AfterContext, afterEchoes, afterInbound, type EchoJob } from './after.ts'
-import { type Echo, type Inbound, type Platform, readInstagram, readWhatsApp, readWhatsAppEchoes, type StatusUpdate } from './payload.ts'
+import { drainSync, keepSync } from './past.ts'
+import { type Echo, type Inbound, type Platform, readAccountUpdate, readInstagram, readWhatsApp, readWhatsAppEchoes, type StatusUpdate } from './payload.ts'
 
 installRejectionGuard()
 
 const MAX_BODY = 1024 * 1024
+// Una parte del historial puede traer miles de mensajes.
+const MAX_BODY_SIGNED = 16 * 1024 * 1024
 // Un mensaje «recién llegado» se guarda con la hora de la base, no la de Meta
 // (que viene en segundos): así queda siempre después de lo que ya hay en el
 // chat y el disparador que actualiza la conversación no lo saltea. La hora de
@@ -174,8 +181,22 @@ async function applyStatus(db: Db, orgId: string, update: StatusUpdate): Promise
   if (error) console.error('webhook: estado', errText(error))
 }
 
-/** Guarda todo lo del evento y devuelve lo que queda por hacer en segundo plano. */
-async function store(db: Db, orgId: string, payload: Record<string, unknown>, pending: AfterContext[], echoes: EchoJob[]): Promise<void> {
+/** El número se desconectó desde el celular (o volvió): Ajustes tiene que decirlo. */
+async function applyAccount(db: Db, orgId: string, value: unknown, entryId: string | null): Promise<void> {
+  const change = readAccountUpdate(value, entryId)
+  if (!change?.account) return
+  const { error } = await db
+    .from('channels')
+    .update(change.connected ? { status: 'connected', last_error: null } : { status: 'error', last_error: change.text })
+    .eq('org_id', orgId)
+    .eq('platform', 'whatsapp')
+    .eq('waba_id', change.account)
+  if (error) console.error('webhook: cuenta', errText(error))
+}
+
+/** Guarda todo lo del evento y devuelve lo que queda por hacer en segundo plano. `true` si llegó una parte del historial. */
+async function store(db: Db, orgId: string, payload: Record<string, unknown>, pending: AfterContext[], echoes: EchoJob[]): Promise<boolean> {
+  let synced = false
   const channels: Channels = new Map()
   const entries = Array.isArray(payload.entry) ? payload.entry : []
 
@@ -197,13 +218,26 @@ async function store(db: Db, orgId: string, payload: Record<string, unknown>, pe
     for (const entry of entries) {
       const changes = (entry as { changes?: unknown } | null)?.changes
       for (const change of Array.isArray(changes) ? changes : []) {
-        if ((change as { field?: unknown } | null)?.field === 'smb_message_echoes') {
+        const { field, value } = (change ?? {}) as { field?: unknown; value?: unknown }
+        if (field === 'smb_message_echoes') {
           // Lo que el negocio mandó desde la app de WhatsApp Business.
-          const sent = readWhatsAppEchoes((change as { value?: unknown } | null)?.value)
+          const sent = readWhatsAppEchoes(value)
           if (sent.phoneNumberId) await note('whatsapp', sent.echoes, sent.phoneNumberId)
           continue
         }
-        const { phoneNumberId, messages, statuses } = readWhatsApp((change as { value?: unknown } | null)?.value)
+        if (field === 'history' || field === 'smb_app_state_sync') {
+          const number = String((value as { metadata?: { phone_number_id?: unknown } } | null)?.metadata?.phone_number_id ?? '')
+          const channel = number ? await channelFor(db, channels, orgId, 'whatsapp', number) : null
+          if (!channel) continue
+          await keepSync(db, orgId, channel.id, field, value)
+          synced = true
+          continue
+        }
+        if (field === 'account_update') {
+          await applyAccount(db, orgId, value, String((entry as { id?: unknown } | null)?.id ?? '') || null)
+          continue
+        }
+        const { phoneNumberId, messages, statuses } = readWhatsApp(value)
         if (!phoneNumberId || (!messages.length && !statuses.length)) continue
         const channel = await channelFor(db, channels, orgId, 'whatsapp', phoneNumberId)
         if (!channel) continue
@@ -233,6 +267,7 @@ async function store(db: Db, orgId: string, payload: Record<string, unknown>, pe
       }
     }
   }
+  return synced
 }
 
 Deno.serve(async (req: Request) => {
@@ -246,8 +281,10 @@ Deno.serve(async (req: Request) => {
     if (req.method !== 'POST') throw new HttpError('invalido', 'Método no permitido.', 405)
 
     // La firma se calcula sobre los bytes tal como llegaron: se lee el cuerpo crudo.
-    const raw = await readBody(req, MAX_BODY)
-    const problem = await signatureProblem(db, orgId, raw, req.headers.get('x-hub-signature-256'))
+    // Sin una firma con la forma correcta no se acepta un cuerpo grande.
+    const signature = req.headers.get('x-hub-signature-256')
+    const raw = await readBody(req, /^sha256=[0-9a-f]{64}$/i.test(signature ?? '') ? MAX_BODY_SIGNED : MAX_BODY)
+    const problem = await signatureProblem(db, orgId, raw, signature)
     if (problem) throw new HttpError('sin_sesion', problem)
 
     let payload: Record<string, unknown>
@@ -260,8 +297,9 @@ Deno.serve(async (req: Request) => {
     const pending: AfterContext[] = []
     const echoes: EchoJob[] = []
     let failure: unknown = null
+    let synced = false
     try {
-      await store(db, orgId, payload ?? {}, pending, echoes)
+      synced = await store(db, orgId, payload ?? {}, pending, echoes)
     } catch (err) {
       failure = err
     }
@@ -274,6 +312,10 @@ Deno.serve(async (req: Request) => {
     // Los ecos van siempre después de responder: no pueden demorar ni romper lo entrante.
     if (echoes.length) {
       const work = afterEchoes(db, echoes)
+      if (!runInBackground(work)) await work
+    }
+    if (payload?.object === 'whatsapp_business_account') {
+      const work = drainSync(db, orgId, synced)
       if (!runInBackground(work)) await work
     }
     if (failure) throw failure

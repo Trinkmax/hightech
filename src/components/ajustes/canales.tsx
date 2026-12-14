@@ -11,7 +11,7 @@ import { useId, useState, type FormEvent } from 'react'
 import { ChatsCircle, InstagramLogo, Plugs, Plus, WhatsappLogo } from '@phosphor-icons/react'
 import { useOrg } from '@/lib/app/providers'
 import { qk } from '@/lib/data/core'
-import { findSecret, newId, useChannels, useCrud, useSecrets, useSettingsActions } from '@/lib/data/settings'
+import { findSecret, newId, useChannels, useCrud, useSecrets, useSettingsActions, type ChannelReport } from '@/lib/data/settings'
 import type { Channel, Platform } from '@/lib/db/types'
 import { FUNCTIONS_URL } from '@/lib/supabase/client'
 import { Empty, IconTile, Row } from '@/components/ui/list'
@@ -59,7 +59,16 @@ export function CanalesSheet({ open, onOpenChange }: SectionProps) {
   const metaFormId = useId()
   const [meta, setMeta] = useState<MetaDraft | null>(null)
   const [asking, setAsking] = useState(false)
+  // Lo que dio la última prueba contra Meta, y de qué canal.
+  const [tested, setTested] = useState<{ id: string; report: ChannelReport } | null>(null)
   const list = channels.data ?? []
+
+  const test = async (id: string, pin?: string) => {
+    setTested(null)
+    const report = await connectChannel(id, pin)
+    setTested({ id, report })
+    return report
+  }
 
   const editor = useEditor<ChannelDraft>({
     valid: channelValid,
@@ -76,7 +85,7 @@ export function CanalesSheet({ open, onOpenChange }: SectionProps) {
         if (id) await crud.update(id, fields)
         else {
           id = newId()
-          await crud.create({ id, org_id: orgId, platform: d.platform, ...fields, status: 'disconnected', last_event_at: null, last_error: null })
+          await crud.create({ id, org_id: orgId, platform: d.platform, ...fields, status: 'disconnected', last_event_at: null, last_error: null, on_phone: false, history_status: null, history_progress: 0, history_at: null })
           // La fila ya existe: si lo que sigue falla, reintentar no crea otro canal.
           rebase({ ...d, id })
         }
@@ -104,7 +113,7 @@ export function CanalesSheet({ open, onOpenChange }: SectionProps) {
       }
       // Cambió la clave o el número: se prueba contra Meta, que además es lo que
       // activa los avisos de mensajes nuevos.
-      const report = await connectChannel(id)
+      const report = await test(id)
       if (!report.ok) {
         rebase({ ...d, id, token: '' })
         throw new Error(report.message ?? 'Meta no aceptó la conexión.')
@@ -177,7 +186,8 @@ export function CanalesSheet({ open, onOpenChange }: SectionProps) {
                   patch={editor.patch}
                   channel={editing}
                   hasToken={!!d.id && !!findSecret(secrets.data, `channel:${d.id}:token`)}
-                  onTest={() => connectChannel(d.id!)}
+                  report={tested && tested.id === d.id ? tested.report : null}
+                  onTest={(pin) => test(d.id!, pin)}
                   autoFocus={desktop && editor.isNew}
                   onTokenRemoved={() => (d.id ? crud.update(d.id, { status: 'disconnected' }) : undefined)}
                 />
@@ -241,9 +251,9 @@ export function CanalesSheet({ open, onOpenChange }: SectionProps) {
               )}
 
               {isAdmin && !channels.isPending && !list.some((c) => c.platform === 'whatsapp' && c.external_id) && (
-                <Note tone="warn" title="Antes de conectar tu WhatsApp">
-                  Para conectar un número, Meta pide borrarlo primero de la app de WhatsApp: en ese celular se pierden sus chats, grupos y comunidades. Si con ese
-                  número recibís las listas de los proveedores, sumá antes otro celular a esas comunidades, o conectá una línea nueva.
+                <Note title="Tu número sigue en el celular">
+                  Podés usarlo a la vez en fonOS y en WhatsApp Business, con sus chats y sus grupos: no borres la cuenta. Al conectarlo, Meta desactiva las listas de
+                  difusión de ese celular y hay que volver a vincular WhatsApp Web.
                 </Note>
               )}
 

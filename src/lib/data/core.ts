@@ -183,6 +183,9 @@ export function useQuickReplies() {
 export const CONVERSATION_SELECT =
   '*, contact:contacts(*), tags:conversation_tags(source, tag:tags(*))'
 
+/** La lista trae los que tuvieron movimiento más reciente; los demás, con useOlderConversations. */
+export const RECENT_CONVERSATIONS = 400
+
 export function useConversations() {
   const { orgId } = useOrg()
   return useQuery({
@@ -190,7 +193,7 @@ export function useConversations() {
     queryFn: async () => {
       const rows = unwrap(
         await supabase.from('conversations').select(CONVERSATION_SELECT).eq('org_id', orgId)
-          .order('last_message_at', { ascending: false, nullsFirst: false }).limit(400),
+          .order('last_message_at', { ascending: false, nullsFirst: false }).limit(RECENT_CONVERSATIONS),
       ) as Conversation[]
       // La charla vacía que deja una ficha que se unió a otra.
       return rows.filter((c) => !c.contact?.merged_into)

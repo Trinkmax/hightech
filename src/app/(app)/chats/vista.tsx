@@ -103,15 +103,15 @@ export default function ChatsPage() {
 
   const selectedId = params.get('c')
   const view = params.get('v')
-  const conversation = useConversation(selectedId)
+  const { conversation, loading: opening } = useConversation(selectedId)
   const deck = view === 'responder' && !selectedId
   const overlay = !!conversation || deck
   useHideTabBar(overlay && !desktop)
 
   // Un chat que ya no existe (o de otra organización) no deja la pantalla colgada.
   useEffect(() => {
-    if (selectedId && !isPending && !conversation) replace({ c: null })
-  }, [selectedId, isPending, conversation, replace])
+    if (selectedId && !isPending && !opening && !conversation) replace({ c: null })
+  }, [selectedId, isPending, opening, conversation, replace])
 
   const open = (id: string) => (selectedId || deck ? replace({ c: id }) : push({ c: id }))
   const openPending = () => (overlay ? replace({ c: null, v: 'responder' }) : push({ v: 'responder' }))

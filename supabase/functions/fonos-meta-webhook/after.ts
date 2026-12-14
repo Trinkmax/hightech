@@ -9,7 +9,8 @@
 //     En el chat donde la gente del local REENVÍA listas de varios proveedores
 //     (reads_lists) se deduce de quién es; si no se puede, se pregunta por ahí mismo.
 //  4. Chat de un cliente → automatizaciones, y con IA activada: etiquetas,
-//     intención y (en modo automático) la respuesta.
+//     intención y (en modo automático) la respuesta. Si pide hablar con una
+//     persona, la IA no contesta: ese chat queda esperando al equipo.
 //
 // Lo pesado se le pide a otra función con un pedido interno firmado: la IA a
 // fonos-ai y leer listas a fonos-ingest. Así ésta no carga el SDK de Anthropic,
@@ -91,7 +92,11 @@ export interface EchoJob {
 // espera un poco para que la base lo reconozca y no lo guarde dos veces.
 const ECHO_WAIT_MS = 6000
 
-/** Guarda los ecos de un evento. Un eco no dispara automatizaciones, IA ni lectura de listas: sólo queda en el chat. */
+/**
+ * Guarda los ecos de un evento. No disparan automatizaciones ni IA: sólo quedan
+ * en el chat. La excepción es el chat donde se reenvían listas: si el celular
+ * del local está en las comunidades de los proveedores, las reenvía desde ahí.
+ */
 export async function afterEchoes(db: Db, jobs: EchoJob[]): Promise<void> {
   await sleep(ECHO_WAIT_MS)
   for (const job of jobs) {
@@ -119,7 +124,7 @@ async function recordEcho(db: Db, { orgId, channel, echo }: EchoJob): Promise<vo
     p_at: echo.sentAtMs !== null ? new Date(echo.sentAtMs).toISOString() : null,
   })
   if (error) throw new Error(`record_echo: ${errText(error)}`)
-  const result = (data ?? {}) as { ok?: boolean; org_id?: string; message_id?: string | null; duplicate?: boolean; reason?: string }
+  const result = (data ?? {}) as { ok?: boolean; org_id?: string; conversation_id?: string; message_id?: string | null; duplicate?: boolean; reason?: string }
   if (!result.ok || result.org_id !== orgId) {
     console.warn('webhook: eco no guardado', JSON.stringify({ org: orgId, reason: result.reason ?? 'otra_organizacion' }))
     return
@@ -131,6 +136,9 @@ async function recordEcho(db: Db, { orgId, channel, echo }: EchoJob): Promise<vo
       orgId, channel, messageId: result.message_id, who: echo.to ?? echo.userId ?? 'sin-id',
       externalId: echo.externalId, type: echo.type, mediaId: echo.mediaId, mediaUrl: echo.mediaUrl, filename: echo.filename, meta: echo.meta,
     })
+  }
+  if (echo.type === 'text' && result.conversation_id) {
+    await listInbox(db, { orgId, conversationId: result.conversation_id, messageId: result.message_id, replyTo: null }, echo.body)
   }
 }
 
@@ -205,13 +213,7 @@ async function linkReply(db: Db, ctx: AfterContext): Promise<void> {
 
 async function supplierFlow(db: Db, ctx: AfterContext): Promise<void> {
   const body = ctx.inbound.type === 'text' ? (ctx.inbound.body ?? '').trim() : ''
-  // Una lista trae precios: un «dale, mañana te paso» no vale ni la consulta.
-  const maybeList = body.length >= 30 && /\d{3}/.test(body)
-  // Un nombre de proveedor: corto, de un solo renglón y sin números largos.
-  const maybeName = body.length > 0 && body.length <= 60 && !/[\r\n]/.test(body) && !/\d{3}/.test(body)
-  if (!maybeList && !maybeName) return
-
-  if (maybeList) {
+  if (looksLikeList(body)) {
     const found = await db
       .from('supplier_sources')
       .select('id, supplier_id')
@@ -235,19 +237,49 @@ async function supplierFlow(db: Db, ctx: AfterContext): Promise<void> {
     }
   }
 
-  // Sin fuente propia: ¿es el chat donde la gente del local reenvía las listas
-  // que le llegan por comunidades y grupos? Ahí no hay remitente que diga de quién son.
+  // Sin fuente propia: puede ser el chat donde la gente del local reenvía las listas.
+  await listInbox(db, { orgId: ctx.orgId, conversationId: ctx.conversationId, messageId: ctx.messageId, replyTo: ctx.inbound.replyTo }, body)
+}
+
+// Una lista trae precios: un «dale, mañana te paso» no vale ni la consulta.
+const looksLikeList = (body: string) => body.length >= 30 && /\d{3}/.test(body)
+// Un nombre de proveedor: corto, de un solo renglón y sin números largos.
+const looksLikeName = (body: string) => body.length > 0 && body.length <= 60 && !/[\r\n]/.test(body) && !/\d{3}/.test(body)
+
+interface ListContext {
+  orgId: string
+  conversationId: string
+  messageId: string
+  /** El mensaje al que responde (id de Meta). */
+  replyTo: string | null
+}
+
+const REPLY_WINDOW_MS = 24 * 60 * 60 * 1000
+
+/**
+ * El chat donde la gente del local reenvía las listas que le llegan por
+ * comunidades y grupos. Ahí no hay remitente que diga de quién son. Vale lo que
+ * entra y también lo que se manda desde el celular del local.
+ */
+async function listInbox(db: Db, ctx: ListContext, text: string | null): Promise<void> {
+  const body = (text ?? '').trim()
+  const isList = looksLikeList(body)
+  if (!isList && !looksLikeName(body)) return
   const chat = await db
     .from('conversations')
-    .select('id, org_id, channel_id, contact_id, platform, kind, reads_lists')
+    .select('id, org_id, channel_id, contact_id, platform, kind, reads_lists, last_inbound_at')
     .eq('id', ctx.conversationId)
     .eq('org_id', ctx.orgId)
     .maybeSingle()
   if (chat.error) throw new Error(`conversations: ${errText(chat.error)}`)
   if (!chat.data || chat.data.kind !== 'supplier' || chat.data.reads_lists !== true) return
   const conv = chat.data as ConversationRef
-  const reply = maybeList ? await forwardedList(ctx, body) : await assignList(ctx, body)
+  const reply = isList ? await forwardedList(ctx, body) : await assignList(ctx, body)
   if (!reply) return
+  // Si esa persona no escribió en el último día, WhatsApp no deja contestarle: la
+  // lista igual quedó cargada (o esperando dueño en Proveedores) y se ve en fonOS.
+  const lastInbound = Date.parse(String(chat.data.last_inbound_at ?? ''))
+  if (!Number.isFinite(lastInbound) || Date.now() - lastInbound > REPLY_WINDOW_MS) return
   // Se le contesta a quien la reenvió (es gente del local). Es un aviso automático:
   // si no se puede entregar queda como fallido, y no dispara nada más.
   const sent = await deliverText(db, conv, { body: reply.slice(0, MAX_TEXT[conv.platform]), sender: 'automation', allowSimulated: false })
@@ -270,7 +302,7 @@ interface ListAnswer {
 }
 
 /** Una lista reenviada: fonos-ingest la carga si reconoce de quién es; si no, la guarda y acá se pregunta. */
-async function forwardedList(ctx: AfterContext, body: string): Promise<string | null> {
+async function forwardedList(ctx: ListContext, body: string): Promise<string | null> {
   const payload = { action: 'forwarded_list', org_id: ctx.orgId, conversation_id: ctx.conversationId, message_id: ctx.messageId, text: body }
   const res = await callInternal<ListAnswer>('fonos-ingest/internal', payload, 145_000)
   const count = Number(res.items ?? 0)
@@ -281,8 +313,8 @@ async function forwardedList(ctx: AfterContext, body: string): Promise<string | 
 }
 
 /** La respuesta a «¿de quién es?»: fonos-ingest busca la lista que esperaba y el proveedor que nombraron. */
-async function assignList(ctx: AfterContext, body: string): Promise<string | null> {
-  const payload = { action: 'assign_list', org_id: ctx.orgId, conversation_id: ctx.conversationId, reply_to_external_id: ctx.inbound.replyTo, text: body }
+async function assignList(ctx: ListContext, body: string): Promise<string | null> {
+  const payload = { action: 'assign_list', org_id: ctx.orgId, conversation_id: ctx.conversationId, reply_to_external_id: ctx.replyTo, text: body }
   const res = await callInternal<ListAnswer>('fonos-ingest/internal', payload, 145_000)
   if (res.list_id) return `✅ ${bold(res.supplier_name)} · ${loaded(Number(res.items ?? 0))}. La próxima la reconozco sola.`
   if (res.unknown) {
@@ -319,6 +351,26 @@ function isAnswerable(inbound: Inbound): boolean {
   return (inbound.type === 'text' || inbound.type === 'interactive') && Boolean((inbound.body ?? '').trim())
 }
 
+const PERSON = '(?:persona|humano|humana|alguien|asesor|asesora|vendedor|vendedora|encargado|encargada|dueno|duena)'
+const WANTS_PERSON = [
+  new RegExp(`\\b(?:hablar|hablo|atiend\\w*|atender|comunic\\w*|pasame|pasas|derivame|contactar)\\b[^.?!\\n]{0,30}\\b${PERSON}\\b`),
+  /\b(?:persona|humano) real\b/,
+  /\b(?:sos|eres|es|estoy hablando con)\b[^.?!\n]{0,12}\b(?:un|una) (?:bot|robot|maquina|ia)\b/,
+  /\bno (?:quiero|me gusta|me sirve|mas)\b[^.?!\n]{0,20}\b(?:bot|robot|maquina|ia)\b/,
+]
+
+/** ¿Pide que lo atienda una persona? Las reglas de WhatsApp exigen que siempre se pueda. */
+export function wantsPerson(text: string | null): boolean {
+  const t = fold(text ?? '')
+  return WANTS_PERSON.some((re) => re.test(t))
+}
+
+/** La IA deja de contestar sola en ese chat (sigue sugiriendo) y queda esperando al equipo. */
+async function handOver(db: Db, ctx: AfterContext): Promise<void> {
+  const { error } = await db.from('conversations').update({ ai_mode: 'suggest' }).eq('id', ctx.conversationId).eq('org_id', ctx.orgId)
+  if (error) throw new Error(`conversations: ${errText(error)}`)
+}
+
 async function customerFlow(db: Db, ctx: AfterContext): Promise<void> {
   const { orgId, conversationId } = ctx
   const [org, convRes] = await Promise.all([
@@ -348,8 +400,9 @@ async function customerFlow(db: Db, ctx: AfterContext): Promise<void> {
   const jobs: Promise<void>[] = []
   if (ai.auto_tag !== false) jobs.push(step('clasificar', ctx, () => classifyLater(db, ctx)))
   const mode = conv.ai_mode ?? ai.mode ?? 'suggest'
-  if (mode === 'auto' && !replied && isAnswerable(ctx.inbound)) {
-    jobs.push(step('respuesta automática', ctx, () => aiReply(db, conv, ctx, AUTO_REPLY_WAIT_MS)))
+  if (mode === 'auto' && isAnswerable(ctx.inbound)) {
+    if (wantsPerson(ctx.inbound.body)) jobs.push(step('pasar a una persona', ctx, () => handOver(db, ctx)))
+    else if (!replied) jobs.push(step('respuesta automática', ctx, () => aiReply(db, conv, ctx, AUTO_REPLY_WAIT_MS)))
   }
   await Promise.all(jobs)
 }
@@ -427,7 +480,7 @@ async function runAutomations(
           )
           ran = true
         } else if (action.type === 'ai_reply') {
-          if (replied || !isAnswerable(inbound) || !(await hasAi())) continue
+          if (replied || !isAnswerable(inbound) || wantsPerson(inbound.body) || !(await hasAi())) continue
           replied = await aiReply(db, conv, ctx, 0)
           ran = true
         }

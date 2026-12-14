@@ -59,6 +59,8 @@ class FakeDb {
   rows(table: string): Row[] {
     const t = this.t as unknown as Record<string, Row[]>
     switch (table) {
+      case 'thread_messages':
+        return t.messages
       case 'account_balances':
         return t.accounts.map((a) => {
           const ms = t.account_movements.filter((m) => m.account_id === a.id)

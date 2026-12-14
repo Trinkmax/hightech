@@ -318,6 +318,151 @@ export function readWhatsApp(value: unknown): { phoneNumberId: string | null; me
   return { phoneNumberId, messages, statuses }
 }
 
+// ── WhatsApp: lo que ya estaba en el celular ─────────────────────────────────
+//
+// Cuando un número se conecta sin dejar la app de WhatsApp Business, Meta manda
+// una vez los chats viejos (`history`) y la agenda (`smb_app_state_sync`).
+
+export interface PastRow {
+  id: string
+  dir: 'inbound' | 'outbound'
+  /** Los mismos tipos de siempre, más `media`: había un adjunto y Meta no dice cuál. */
+  type: string
+  body: string | null
+  meta: Record<string, unknown> | null
+  status: 'received' | 'sent' | 'delivered' | 'read' | 'failed'
+  /** En segundos, como los da Meta. */
+  at: number
+}
+
+export interface PastThread {
+  who: string | null
+  user_id: string | null
+  username: string | null
+  rows: PastRow[]
+}
+
+export interface PastPage {
+  phoneNumberId: string | null
+  threads: PastThread[]
+  /** De 0 a 100, o null si este aviso no lo dice. */
+  progress: number | null
+  /** En el celular eligieron no compartir los chats. */
+  declined: boolean
+}
+
+const PAST_STATUS: Record<string, PastRow['status']> = {
+  read: 'read', played: 'read', delivered: 'delivered', sent: 'sent', pending: 'sent', error: 'failed',
+}
+const HISTORY_OFF = 2593109
+
+function pastRow(raw: unknown, dir: PastRow['dir']): PastRow | null {
+  const msg = obj(raw)
+  const id = str(msg.id)
+  const at = finite(msg.timestamp)
+  const type = str(msg.type) ?? 'unknown'
+  if (!id || at === null || ECHO_SKIPPED.has(type)) return null
+  const status = dir === 'inbound' ? 'received' : (PAST_STATUS[str(obj(msg.history_context).status) ?? ''] ?? 'sent')
+  if (type === 'media_placeholder') return { id, dir, type: 'media', body: null, meta: { on_phone: true }, status, at }
+  const content = whatsappContent(msg, type)
+  if (content.unknown) return null
+  // El archivo no se baja: queda en el celular. Se anota para mostrarlo así.
+  const meta = WA_MEDIA.has(content.type) ? { ...content.meta, on_phone: true } : content.meta
+  return { id, dir, type: content.type, body: content.body, meta: compact(meta), status, at }
+}
+
+/** `value` de un cambio `history`: una parte de los chats viejos, o el detalle de un adjunto reciente. */
+export function readWhatsAppHistory(value: unknown): PastPage {
+  const v = obj(value)
+  const page: PastPage = { phoneNumberId: str(obj(v.metadata).phone_number_id), threads: [], progress: null, declined: false }
+  if (!page.phoneNumberId) return page
+
+  for (const raw of arr(v.history)) {
+    const part = obj(raw)
+    if (arr(part.errors).some((e) => finite(obj(e).code) === HISTORY_OFF)) page.declined = true
+    const progress = finite(obj(part.metadata).progress)
+    if (progress !== null) page.progress = Math.max(page.progress ?? 0, Math.min(100, Math.max(0, Math.round(progress))))
+    for (const rawThread of arr(part.threads)) {
+      const thread = obj(rawThread)
+      const context = obj(thread.context)
+      const who = digits(thread.id) ?? digits(context.wa_id)
+      const userId = userIdOf(context.user_id)
+      if (!who && !userId) continue
+      const rows: PastRow[] = []
+      for (const m of arr(thread.messages)) {
+        const msg = obj(m)
+        // Lo escribió la otra persona si viene con su número o con su id de usuario; si no, el local.
+        const theirs = Boolean(userIdOf(msg.from_user_id)) || (who !== null && digits(msg.from) === who)
+        const row = pastRow(m, theirs ? 'inbound' : 'outbound')
+        if (row) rows.push(row)
+      }
+      if (rows.length) page.threads.push({ who, user_id: userId, username: str(context.username)?.trim().replace(/^@/, '').slice(0, 60) || null, rows })
+    }
+  }
+
+  // Los adjuntos de las últimas dos semanas llegan aparte, uno por uno.
+  const single = (who: string | null, userId: string | null, row: PastRow | null) => {
+    if (row && (who || userId)) page.threads.push({ who, user_id: userId, username: null, rows: [row] })
+  }
+  for (const m of arr(v.message_echoes)) single(digits(obj(m).to), userIdOf(obj(m).to_user_id), pastRow(m, 'outbound'))
+  for (const m of arr(v.messages)) single(digits(obj(m).from), userIdOf(obj(m).from_user_id), pastRow(m, 'inbound'))
+  return page
+}
+
+export interface PhoneName {
+  phone: string | null
+  user_id: string | null
+  name: string | null
+  remove: boolean
+}
+
+/** `value` de un cambio `smb_app_state_sync`: altas, cambios y bajas de la agenda del celular. */
+export function readPhoneNames(value: unknown): { phoneNumberId: string | null; names: PhoneName[] } {
+  const v = obj(value)
+  const names: PhoneName[] = []
+  for (const raw of arr(v.state_sync)) {
+    const item = obj(raw)
+    if (str(item.type) !== 'contact') continue
+    const contact = obj(item.contact)
+    const phone = digits(contact.phone_number)
+    const userId = userIdOf(contact.user_id)
+    if (!phone && !userId) continue
+    names.push({
+      phone,
+      user_id: userId,
+      name: (str(contact.full_name) ?? str(contact.first_name))?.trim().slice(0, 120) || null,
+      remove: str(item.action) === 'remove',
+    })
+  }
+  return { phoneNumberId: str(obj(v.metadata).phone_number_id), names }
+}
+
+export interface AccountChange {
+  /** La cuenta de WhatsApp (WABA) a la que se refiere. */
+  account: string | null
+  connected: boolean
+  text: string | null
+}
+
+const DISCONNECTED: Record<string, string> = {
+  PRIMARY_INACTIVITY: 'Meta cortó la conexión porque el celular del local estuvo dos semanas sin abrir WhatsApp Business. Abrilo y conectá el número de nuevo.',
+  COMPANION_INACTIVITY: 'Meta cortó la conexión por falta de uso en el celular del local. Abrí WhatsApp Business y conectá el número de nuevo.',
+  CHANGE_NUMBER: 'En el celular del local cambiaron el número de WhatsApp. Conectá el número nuevo.',
+  USER_RE_REGISTERED: 'Cambiaron de celular o reinstalaron WhatsApp Business. Conectá el número de nuevo.',
+  BUSINESS_DOWNGRADE: 'El número pasó al WhatsApp común. Para usarlo en fonOS tiene que volver a WhatsApp Business.',
+}
+
+/** `account_update`: sólo interesa si el número se desconectó o volvió. Lo demás, null. */
+export function readAccountUpdate(value: unknown, entryId: string | null): AccountChange | null {
+  const v = obj(value)
+  const event = str(v.event)
+  const account = digits(obj(v.waba_info).waba_id) ?? digits(entryId)
+  if (event === 'ACCOUNT_RECONNECTED') return { account, connected: true, text: null }
+  if (event !== 'PARTNER_REMOVED' && event !== 'ACCOUNT_OFFBOARDED') return null
+  const reason = str(obj(v.disconnection_info).reason) ?? ''
+  return { account, connected: false, text: DISCONNECTED[reason] ?? 'El número se desconectó de fonOS desde el celular del local. Conectalo de nuevo para seguir recibiendo mensajes.' }
+}
+
 // ── Instagram ────────────────────────────────────────────────────────────────
 
 // Lo que manda Instagram → el tipo con que lo mostramos y el texto si viene sin palabras.

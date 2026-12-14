@@ -5,7 +5,7 @@
 // archivar, postergar y «Por responder».
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { useOrg } from '@/lib/app/providers'
 import { armarPilas, normalizarPendiente, type FilaPendiente, type Pilas } from '@/lib/chats/pending'
@@ -15,8 +15,11 @@ import { suggestReply, type DraftContext } from '@/lib/domain/quick-draft'
 import { callFunction, DEMO, errorMessage, readFunctionError, supabase } from '@/lib/supabase/client'
 import { firstName } from '@/lib/utils'
 import { useOffers, useStock } from './business'
-import { fetchAll, qk, unwrap, useConversations, useFxRate, usePlans, usePromos } from './core'
+import { CONVERSATION_SELECT, fetchAll, qk, RECENT_CONVERSATIONS, unwrap, useConversations, useFxRate, usePlans, usePromos } from './core'
 import { MEDIA_BUCKET, uploadAttachment, type OutgoingMedia } from './media'
+
+/** Cuántos chats viejos se traen por vez. */
+const OLDER_PAGE = 200
 
 /** Los adjuntos que están saliendo (o fallaron): si hay que reintentar, el archivo sigue acá. */
 const outbox = new Map<string, OutgoingMedia>()
@@ -30,16 +33,87 @@ export function useMessages(conversationId: string | null) {
     queryFn: async () =>
       (
         unwrap(
-          await supabase.from('messages').select('*').eq('conversation_id', conversationId!)
+          // Los de fonOS y los que ya estaban en el celular, juntos.
+          await supabase.from('thread_messages').select('*').eq('conversation_id', conversationId!)
             .order('created_at', { ascending: false }).limit(300),
         ) as Message[]
       ).reverse(),
   })
 }
 
-export function useConversation(id: string | null): Conversation | null {
-  const { data } = useConversations()
-  return useMemo(() => data?.find((c) => c.id === id) ?? null, [data, id])
+/** Una conversación. Si es vieja y la lista no la trae, se pide sola. */
+export function useConversation(id: string | null): { conversation: Conversation | null; loading: boolean } {
+  const { orgId } = useOrg()
+  const { data, isPending } = useConversations()
+  const loaded = useMemo(() => data?.find((c) => c.id === id) ?? null, [data, id])
+  const older = useQuery({
+    queryKey: [...qk.conversations(orgId), 'one', id],
+    enabled: !!id && !!data && !loaded,
+    queryFn: async () => {
+      const row = unwrap(await supabase.from('conversations').select(CONVERSATION_SELECT).eq('org_id', orgId).eq('id', id!).maybeSingle()) as Conversation | null
+      return row?.contact?.merged_into ? null : row
+    },
+  })
+  return { conversation: loaded ?? older.data ?? null, loading: !!id && !loaded && (isPending || older.isPending) }
+}
+
+// Lo que puede romper el filtro de la base (comas, paréntesis, comodines) no se busca.
+const searchable = (q: string) => q.replace(/[,()*%"\\:]/g, ' ').replace(/\s+/g, ' ').trim()
+
+/**
+ * Los chats anteriores a los que trae la lista (los 400 con movimiento más
+ * reciente). Con texto, los busca por nombre o número en toda la base; sin texto,
+ * los trae de a tandas a medida que se baja.
+ */
+export function useOlderConversations(query: string) {
+  const { orgId } = useOrg()
+  const { data: recent } = useConversations()
+  // Si la lista no llegó al tope, no hay más que lo que se ve.
+  const full = (recent?.length ?? 0) >= RECENT_CONVERSATIONS * 0.95
+  const q = searchable(query)
+  const digits = q.replace(/\D/g, '')
+  const oldest = recent?.at(-1)?.last_message_at ?? null
+
+  const found = useQuery({
+    queryKey: [...qk.conversations(orgId), 'search', q.toLowerCase()],
+    enabled: full && q.length >= 2,
+    staleTime: 60_000,
+    queryFn: async ({ signal }) => {
+      // Se espera a que terminen de escribir: si cambian el texto, este pedido se cancela.
+      await new Promise((r) => setTimeout(r, 220))
+      if (signal.aborted) return []
+      const by = [`name.ilike.*${q}*`, `wa_username.ilike.*${q}*`, `ig_username.ilike.*${q}*`, ...(digits.length >= 3 ? [`phone.ilike.*${digits}*`] : [])]
+      return unwrap(
+        await supabase.from('conversations').select(CONVERSATION_SELECT.replace('contact:contacts(', 'contact:contacts!inner(')).eq('org_id', orgId)
+          .is('contact.merged_into', null).or(by.join(','), { referencedTable: 'contact' })
+          .order('last_message_at', { ascending: false, nullsFirst: false }).limit(60),
+      ) as unknown as Conversation[]
+    },
+  })
+
+  const pages = useInfiniteQuery({
+    queryKey: [...qk.conversations(orgId), 'older'],
+    // Se piden a mano, al llegar al final de la lista.
+    enabled: false,
+    initialPageParam: oldest,
+    queryFn: async ({ pageParam }) =>
+      unwrap(
+        await supabase.from('conversations').select(CONVERSATION_SELECT).eq('org_id', orgId).lt('last_message_at', pageParam ?? oldest ?? new Date().toISOString())
+          .order('last_message_at', { ascending: false, nullsFirst: false }).limit(OLDER_PAGE),
+      ) as Conversation[],
+    getNextPageParam: (last) => (last.length < OLDER_PAGE ? undefined : (last.at(-1)?.last_message_at ?? undefined)),
+  })
+
+  const searching = q.length >= 2
+  const started = !!pages.data
+  return {
+    older: searching ? (found.data ?? []) : (pages.data?.pages.flat().filter((c) => !c.contact?.merged_into) ?? []),
+    busy: searching ? found.isFetching : pages.isFetching,
+    more: full && !searching && !!oldest && (!started || pages.hasNextPage),
+    loadMore: () => {
+      if (!pages.isFetching) void pages.fetchNextPage()
+    },
+  }
 }
 
 // ── Acciones ─────────────────────────────────────────────────────────────────

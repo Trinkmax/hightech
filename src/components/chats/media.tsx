@@ -8,7 +8,7 @@
 import { memo, useEffect, useRef, useState } from 'react'
 import { Dialog } from 'radix-ui'
 import {
-  ArrowSquareOut, Camera, DownloadSimple, File as FileIcon, MapPin, Pause, Play, VideoCamera, WarningCircle, X,
+  ArrowSquareOut, Camera, DeviceMobile, DownloadSimple, File as FileIcon, MapPin, Microphone, Paperclip, Pause, Play, Sticker, VideoCamera, WarningCircle, X,
 } from '@phosphor-icons/react'
 import type { Message } from '@/lib/db/types'
 import { fileSize, useMediaUrl } from '@/lib/data/media'
@@ -396,12 +396,39 @@ function LocationChip({ m, interactive }: { m: Part; interactive: boolean }) {
   )
 }
 
+// ── Lo que quedó en el celular ───────────────────────────────────────────────
+// De los chats que ya estaban cuando se conectó el número, Meta manda el texto
+// pero no los archivos: se dice qué era y dónde está, en vez de un hueco.
+const ON_PHONE: Record<string, [typeof Camera, string]> = {
+  image: [Camera, 'Foto'],
+  video: [VideoCamera, 'Video'],
+  audio: [Microphone, 'Audio'],
+  document: [FileIcon, 'Documento'],
+  sticker: [Sticker, 'Sticker'],
+  media: [Paperclip, 'Archivo'],
+}
+
+function OnPhone({ type, filename }: { type: string; filename?: string }) {
+  const [Icon, label] = ON_PHONE[type] ?? ON_PHONE.media
+  return (
+    <span className="-mx-1 mt-0.5 mb-1 flex min-w-[196px] items-center gap-2.5 rounded-[12px] bg-black/10 px-2.5 py-2 dark:bg-white/[0.07]">
+      <span className="grid size-8 shrink-0 place-items-center rounded-full bg-black/10 dark:bg-white/10"><Icon size={17} weight="fill" className="opacity-70" /></span>
+      <span className="min-w-0">
+        <span className="block truncate text-[14.5px] leading-[19px] font-medium lg:text-[13.5px]">{filename || label}</span>
+        <span className="flex items-center gap-1 text-[12px] leading-4 opacity-60"><DeviceMobile size={12} weight="bold" /> Está en el celular del local</span>
+      </span>
+    </span>
+  )
+}
+
 /**
  * El cuerpo de un mensaje que no es sólo texto. Devuelve null si es texto común.
  * `interactive={false}` lo deja como una vista quieta (las cartas de Por responder,
  * donde tocar es arrastrar).
  */
 export const Attachment = memo(function Attachment({ m, interactive = true }: { m: Part; interactive?: boolean }) {
+  const meta = m.media_meta as { on_phone?: boolean; filename?: string } | null
+  if (m.type === 'media' || (meta?.on_phone && !m.media_url)) return <OnPhone type={m.type} filename={meta?.filename} />
   switch (m.type) {
     case 'audio':
       return <VoiceNote m={m} interactive={interactive} />

@@ -50,6 +50,8 @@ export function useChannels() {
   return useQuery({
     queryKey: qk.channels(orgId),
     queryFn: async () => unwrap(await supabase.from('channels').select('*').eq('org_id', orgId).order('created_at')) as Channel[],
+    // Mientras se traen los chats del celular, el avance se mira seguido.
+    refetchInterval: (q) => ((q.state.data as Channel[] | undefined)?.some((c) => c.history_status === 'running') ? 5_000 : false),
   })
 }
 
@@ -278,11 +280,12 @@ export function useSettingsActions() {
 
     /**
      * Prueba un canal contra Meta y activa los avisos de mensajes nuevos (sin
-     * eso no llega ninguno). Cómo quedó lo guarda la función en el canal.
+     * eso no llega ninguno). Cómo quedó lo guarda la función en el canal. Con un
+     * PIN, antes registra el número en la API: el último paso de uno nuevo.
      */
-    const connectChannel = async (id: string): Promise<ChannelReport> => {
+    const connectChannel = async (id: string, pin?: string): Promise<ChannelReport> => {
       try {
-        const res = await callFunction('fonos-connect', { channel_id: id })
+        const res = await callFunction('fonos-connect', { channel_id: id, ...(pin ? { pin } : {}) })
         if (!res.ok) throw new Error((await readFunctionError(res)).message)
         return (await res.json()) as ChannelReport
       } finally {

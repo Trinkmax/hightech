@@ -65,6 +65,8 @@ export function Comunidades({ open, onOpenChange, onPegar }: { open: boolean; on
   const offline = useOffline()('whatsapp')
   const channels = useChannels()
   const number = channels.data?.find((c) => c.platform === 'whatsapp' && c.status === 'connected')?.display_id ?? null
+  // Si las comunidades están en el mismo celular del local, se reenvía desde ahí.
+  const onPhone = !!channels.data?.some((c) => c.platform === 'whatsapp' && c.on_phone)
   const [busy, setBusy] = useState(false)
 
   const { chosen, options } = useMemo(() => {
@@ -126,7 +128,12 @@ export function Comunidades({ open, onOpenChange, onPegar }: { open: boolean; on
           </Aviso>
         )}
 
-        <Bloque title="Desde qué celulares">
+        <Bloque title={onPhone ? 'En qué chats' : 'Desde qué celulares'}>
+          {onPhone && (
+            <p className={`mb-3 px-1 ${TEXTO}`}>
+              Si las comunidades están en el celular del local, reenviá la lista desde ahí a uno de estos chats (el tuyo, por ejemplo) y también se carga.
+            </p>
+          )}
           {chosen.length > 0 && (
             <Grupo className="mb-3">
               {chosen.map((c) => (
