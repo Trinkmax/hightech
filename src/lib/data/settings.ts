@@ -240,6 +240,25 @@ export function useSettingsActions() {
     }
 
     /**
+     * Suma a alguien que ya tiene cuenta en fonOS, por su mail. Quién puede
+     * sumar y con qué rol lo decide la base (add_member).
+     */
+    const addMember = async (email: string, role: Role) => {
+      const { data, error } = await supabase.rpc('add_member', { p_org: orgId, p_email: email, p_role: role })
+      if (error) throw error
+      await qc.invalidateQueries({ queryKey: ['org', orgId, 'members'] })
+      return data as Pick<Membership, 'user_id' | 'role' | 'display_name' | 'email'>
+    }
+
+    /** Saca a alguien del equipo: deja de entrar, pero lo que vendió y escribió queda. */
+    const removeMember = async (userId: string) => {
+      const { data, error } = await supabase.from('memberships').delete().eq('org_id', orgId).eq('user_id', userId).select('user_id')
+      if (error) throw error
+      if (!data?.length) throw new Error(NOTHING_CHANGED)
+      void qc.invalidateQueries({ queryKey: ['org', orgId, 'members'] })
+    }
+
+    /**
      * Guarda un secreto de la organización (cifrado, del lado de la base). Con
      * el valor vacío lo borra. Acá no se registra ni se guarda nada del valor.
      */
@@ -287,6 +306,6 @@ export function useSettingsActions() {
       await qc.invalidateQueries({ queryKey: ['org', orgId] })
     }
 
-    return { renameOrg, setMemberRole, saveSecret, createApiKey, refreshFx, clearOrgData }
+    return { renameOrg, setMemberRole, addMember, removeMember, saveSecret, createApiKey, refreshFx, clearOrgData }
   }, [orgId, qc, refresh, uid])
 }

@@ -241,7 +241,7 @@ export function useFollowUpPanes({ start, onOpenChange }: { start: boolean; onOp
                 />
                 <p className="mt-2 px-1 text-[13px] leading-[18px] text-ink-2 lg:text-[12px]">
                   {d.later === 'phone'
-                    ? 'Meta no deja escribir desde acá pasadas 24 horas del último mensaje del cliente. Te avisamos en Por responder y se abre tu WhatsApp con el texto listo.'
+                    ? 'Meta no deja escribir desde acá pasadas 24 horas del último mensaje del cliente. Te avisamos en Por responder y se abre tu WhatsApp con el texto listo: sale desde el número de ese teléfono.'
                     : 'En WhatsApp sale solo, con un texto que Meta haya aprobado antes. En Instagram no hay plantillas: se manda desde tu teléfono.'}
                 </p>
               </Labeled>

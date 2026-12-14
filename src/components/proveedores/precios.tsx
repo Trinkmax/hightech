@@ -316,13 +316,15 @@ function Resumen({
 // ── La vista ─────────────────────────────────────────────────────────────────
 
 export function Precios({
-  filtros, onFiltros, onCargar, onProveedor,
+  filtros, onFiltros, onCargar, onProveedor, onComunidades,
 }: {
   filtros: BoardFilter
   onFiltros: (next: BoardFilter) => void
   /** Abre «Cargar lista» (con un proveedor ya elegido, si viene). */
   onCargar: (supplierId?: string) => void
   onProveedor: (supplierId: string) => void
+  /** Cómo traer las listas que pasan por comunidades. */
+  onComunidades: () => void
 }) {
   const { orgId } = useOrg()
   const desktop = useIsDesktop()
@@ -377,9 +379,12 @@ export function Precios({
             title="Todavía no hay precios"
             text="Pegá la lista que te manda cada proveedor por WhatsApp y acá vas a ver quién tiene cada equipo más barato."
             action={
-              <Button icon={<ClipboardText size={17} weight="bold" />} onClick={() => onCargar()}>
-                Cargar la primera lista
-              </Button>
+              <div className="flex flex-col items-center gap-1">
+                <Button icon={<ClipboardText size={17} weight="bold" />} onClick={() => onCargar()}>
+                  Cargar la primera lista
+                </Button>
+                <Button variant="plain" onClick={onComunidades}>Me llegan por una comunidad</Button>
+              </div>
             }
           />
         )}

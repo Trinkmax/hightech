@@ -140,12 +140,33 @@ export interface Contact {
   name: string | null
   phone: string | null
   wa_id: string | null
+  /** Su id de usuario de WhatsApp y su @: quien usa nombre de usuario puede no mostrar el número. */
+  wa_user_id: string | null
+  wa_username: string | null
   ig_id: string | null
   ig_username: string | null
   email: string | null
   avatar_url: string | null
   notes: string | null
   kind: 'customer' | 'supplier' | 'other'
+  /** Era la misma persona que otra ficha: todo lo suyo pasó ahí. Esta no se muestra. */
+  merged_into: string | null
+  created_at: string
+}
+
+/** Una lista que llegó sin saberse de qué proveedor es (reenviada, o por un puente). */
+export interface LooseList {
+  id: string
+  org_id: string
+  raw_text: string
+  items_count: number
+  message_id: string | null
+  conversation_id: string | null
+  external_ref: string | null
+  chat_name: string | null
+  status: 'pending' | 'done' | 'dismissed'
+  supplier_id: string | null
+  received_at: string
   created_at: string
 }
 
@@ -426,6 +447,8 @@ export interface Conversation {
   ai_mode: 'off' | 'suggest' | 'auto' | null
   intent: string | null
   summary: string | null
+  /** En este chat se reenvían listas de varios proveedores. */
+  reads_lists: boolean
   created_at: string
   contact?: Contact
   tags?: { tag: Tag; source: 'user' | 'ai' | 'automation' }[]

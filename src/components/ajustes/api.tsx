@@ -28,7 +28,7 @@ import {
 type View = 'lista' | 'nueva' | 'creada'
 
 const ABOUT =
-  'Una clave deja que otro sistema le mande datos a fonOS: por ejemplo, un puente de WhatsApp que lee los grupos de tus proveedores y carga sus listas solo. Esos puentes no son oficiales y WhatsApp puede suspender el número que los usa: usá una línea aparte, nunca la del local.'
+  'Una clave deja que otro sistema le mande datos a fonOS: por ejemplo, un puente de WhatsApp que lee las comunidades y los grupos de tus proveedores y carga sus listas solo (la primera de cada uno te preguntamos de quién es). Esos puentes no son oficiales y WhatsApp puede suspender el número que los usa: usá una línea aparte, nunca la del local.'
 
 const EXAMPLES: { title: string; code: string }[] = [
   {
@@ -40,7 +40,7 @@ Content-Type: application/json
 { "supplier_name": "Tecno Import", "text": "…" }`,
   },
   {
-    title: 'Mandar un mensaje de un grupo o difusión',
+    title: 'Mandar un mensaje de una comunidad, un grupo o una difusión',
     code: `POST ${FUNCTIONS_URL}/fonos-ingest/message
 Authorization: Bearer <clave>
 Content-Type: application/json

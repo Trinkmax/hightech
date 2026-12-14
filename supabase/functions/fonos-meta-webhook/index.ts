@@ -15,12 +15,19 @@
 //      reintenta; los mensajes no se duplican (id de Meta único).
 //   3. Se responde 200 enseguida. Lo lento (bajar medios, automatizaciones, IA)
 //      sigue en segundo plano.
+//
+// WhatsApp ya no siempre manda el número de quien escribe: quien usa nombre de
+// usuario llega con su id de usuario (BSUID). Se guarda con cualquiera de los dos.
+//
+// También llegan los «ecos»: lo que el negocio contesta desde su teléfono (la
+// app de Instagram o WhatsApp Business). Se guardan para que el chat no quede
+// «esperando respuesta», en segundo plano y sin disparar nada más.
 // =============================================================================
 import { type Db, getSecret, runInBackground, serviceClient } from '../_shared/clients.ts'
 import { errText, fail, HttpError, installRejectionGuard, isUuid, readBody, safeEqual } from '../_shared/http.ts'
 import { type ChannelRef, fetchInstagramProfile, metaErrorText, verifySignature } from '../_shared/meta.ts'
-import { type AfterContext, afterInbound } from './after.ts'
-import { type Inbound, type Platform, readInstagram, readWhatsApp, type StatusUpdate } from './payload.ts'
+import { type AfterContext, afterEchoes, afterInbound, type EchoJob } from './after.ts'
+import { type Echo, type Inbound, type Platform, readInstagram, readWhatsApp, readWhatsAppEchoes, type StatusUpdate } from './payload.ts'
 
 installRejectionGuard()
 
@@ -116,13 +123,16 @@ async function instagramIdentity(db: Db, orgId: string, channel: ChannelRef, use
 }
 
 async function ingest(db: Db, orgId: string, channel: ChannelRef, inbound: Inbound): Promise<AfterContext | null> {
-  const identity = inbound.platform === 'instagram' ? await instagramIdentity(db, orgId, channel, inbound.from) : null
+  const identity = inbound.platform === 'instagram' && inbound.from ? await instagramIdentity(db, orgId, channel, inbound.from) : null
   const late = inbound.sentAtMs !== null && Date.now() - inbound.sentAtMs > FRESH_MS
-  const { data, error } = await db.rpc('ingest_message', {
+  // En WhatsApp puede venir el número, el id de usuario o los dos: la base reconoce a la persona por cualquiera.
+  const { data, error } = await db.rpc('receive_message', {
     p_platform: inbound.platform,
     p_channel_external: inbound.channelExternal,
     p_from: inbound.from,
+    p_user_id: inbound.userId,
     p_name: inbound.name ?? identity?.name ?? null,
+    p_username: inbound.username ?? identity?.username ?? null,
     p_type: inbound.type,
     p_body: inbound.body,
     p_external_id: inbound.externalId,
@@ -130,9 +140,8 @@ async function ingest(db: Db, orgId: string, channel: ChannelRef, inbound: Inbou
     p_media_mime: inbound.mediaMime,
     p_meta: inbound.meta,
     p_at: late ? new Date(inbound.sentAtMs!).toISOString() : null,
-    p_username: identity?.username ?? null,
   })
-  if (error) throw new Error(`ingest_message: ${errText(error)}`)
+  if (error) throw new Error(`receive_message: ${errText(error)}`)
   const result = (data ?? {}) as IngestResult
   if (!result.ok || result.org_id !== orgId) {
     console.warn('webhook: mensaje no guardado', JSON.stringify({ org: orgId, reason: result.reason ?? 'otra_organizacion' }))
@@ -166,14 +175,34 @@ async function applyStatus(db: Db, orgId: string, update: StatusUpdate): Promise
 }
 
 /** Guarda todo lo del evento y devuelve lo que queda por hacer en segundo plano. */
-async function store(db: Db, orgId: string, payload: Record<string, unknown>, pending: AfterContext[]): Promise<void> {
+async function store(db: Db, orgId: string, payload: Record<string, unknown>, pending: AfterContext[], echoes: EchoJob[]): Promise<void> {
   const channels: Channels = new Map()
   const entries = Array.isArray(payload.entry) ? payload.entry : []
+
+  // Los ecos sólo se anotan acá (se guardan después de responder). Pase lo que
+  // pase con uno, los mensajes entrantes del mismo evento siguen su camino.
+  const note = async (platform: Platform, list: Echo[], ...ids: string[]): Promise<void> => {
+    if (!list.length) return
+    try {
+      let channel: ChannelRef | null = null
+      for (const id of ids) channel ??= id ? await channelFor(db, channels, orgId, platform, id) : null
+      if (!channel?.external_id) return
+      for (const echo of list) echoes.push({ orgId, channel, echo: { ...echo, channelExternal: channel.external_id } })
+    } catch (err) {
+      console.error('webhook: eco', JSON.stringify({ org: orgId, platform }), errText(err))
+    }
+  }
 
   if (payload.object === 'whatsapp_business_account') {
     for (const entry of entries) {
       const changes = (entry as { changes?: unknown } | null)?.changes
       for (const change of Array.isArray(changes) ? changes : []) {
+        if ((change as { field?: unknown } | null)?.field === 'smb_message_echoes') {
+          // Lo que el negocio mandó desde la app de WhatsApp Business.
+          const sent = readWhatsAppEchoes((change as { value?: unknown } | null)?.value)
+          if (sent.phoneNumberId) await note('whatsapp', sent.echoes, sent.phoneNumberId)
+          continue
+        }
         const { phoneNumberId, messages, statuses } = readWhatsApp((change as { value?: unknown } | null)?.value)
         if (!phoneNumberId || (!messages.length && !statuses.length)) continue
         const channel = await channelFor(db, channels, orgId, 'whatsapp', phoneNumberId)
@@ -188,7 +217,12 @@ async function store(db: Db, orgId: string, payload: Record<string, unknown>, pe
   } else if (payload.object === 'instagram') {
     for (const entry of entries) {
       const entryId = String((entry as { id?: unknown } | null)?.id ?? '')
-      for (const message of readInstagram(entry)) {
+      const { messages, echoes: sent } = readInstagram(entry)
+      // En un eco el que manda es la cuenta del negocio: por ese id (o el de la entrada) se busca el canal.
+      for (const business of new Set(sent.map((e) => e.channelExternal))) {
+        await note('instagram', sent.filter((e) => e.channelExternal === business), business, entryId)
+      }
+      for (const message of messages) {
         // El destinatario es la cuenta del negocio; si no la tenemos por ese id, se prueba con el de la entrada.
         const channel =
           (await channelFor(db, channels, orgId, 'instagram', message.channelExternal)) ??
@@ -224,9 +258,10 @@ Deno.serve(async (req: Request) => {
     }
 
     const pending: AfterContext[] = []
+    const echoes: EchoJob[] = []
     let failure: unknown = null
     try {
-      await store(db, orgId, payload ?? {}, pending)
+      await store(db, orgId, payload ?? {}, pending, echoes)
     } catch (err) {
       failure = err
     }
@@ -234,6 +269,11 @@ Deno.serve(async (req: Request) => {
     // Lo que sí se guardó sigue su curso aunque otro mensaje del mismo evento haya fallado.
     if (pending.length) {
       const work = Promise.allSettled(pending.map((ctx) => afterInbound(db, ctx)))
+      if (!runInBackground(work)) await work
+    }
+    // Los ecos van siempre después de responder: no pueden demorar ni romper lo entrante.
+    if (echoes.length) {
+      const work = afterEchoes(db, echoes)
       if (!runInBackground(work)) await work
     }
     if (failure) throw failure

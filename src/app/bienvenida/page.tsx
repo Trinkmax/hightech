@@ -7,7 +7,8 @@ import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useQueryClient } from '@tanstack/react-query'
 import { ArrowRight, Check, SignOut } from '@phosphor-icons/react'
-import { useIsClient, useOrgState, useSession } from '@/lib/app/providers'
+import { toast } from 'sonner'
+import { useIsClient, useOrgState, useSession, type OrgMembership } from '@/lib/app/providers'
 import { seedDemoLists } from '@/lib/demo/lists'
 import { errorMessage, supabase } from '@/lib/supabase/client'
 import { cn } from '@/lib/utils'
@@ -32,6 +33,7 @@ export default function BienvenidaPage() {
   const [demo, setDemo] = useState(true)
   const [step, setStep] = useState(-1)
   const [error, setError] = useState<string | null>(null)
+  const [checking, setChecking] = useState(false)
   const working = step >= 0
   // «?nueva=1»: alguien que ya tiene una organización y suma otra.
   const isClient = useIsClient()
@@ -42,6 +44,16 @@ export default function BienvenidaPage() {
     if (!session) router.replace('/login')
     else if (!working && !isNew && memberships && memberships.length > 0) router.replace('/inicio')
   }, [ready, session, memberships, working, isNew, router])
+
+  // Quien va a trabajar en un local que ya existe espera acá a que lo sumen. Si
+  // ya está, el efecto de arriba lo lleva adentro.
+  async function checkTeam() {
+    setChecking(true)
+    await refresh()
+    setChecking(false)
+    const mine = qc.getQueryData<OrgMembership[]>(['memberships', session?.user.id])
+    if (!mine?.length) toast('Todavía no te sumaron. Avisale al dueño del local.')
+  }
 
   async function create(e: React.FormEvent) {
     e.preventDefault()
@@ -104,6 +116,21 @@ export default function BienvenidaPage() {
                 Crear organización
               </Button>
             </div>
+
+            {!isNew && (
+              <p className="mt-5 px-3 text-center text-[14px] leading-5 text-ink-2">
+                ¿Vas a trabajar en un local que ya usa fonOS? No crees otro: pedile al dueño que te sume con{' '}
+                <span className="font-medium text-ink">{session?.user.email}</span>.{' '}
+                <button
+                  type="button"
+                  disabled={checking}
+                  onClick={() => void checkTeam()}
+                  className="pressable relative font-semibold text-tint before:absolute before:-inset-x-2 before:-inset-y-3 before:content-[''] disabled:opacity-50"
+                >
+                  Ya me sumaron
+                </button>
+              </p>
+            )}
 
             <button
               type="button"

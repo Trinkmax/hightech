@@ -197,7 +197,7 @@ export function ChatList({
         if (filter.startsWith('tag:')) return (c.tags ?? []).some((t) => t.tag.id === filter.slice(4))
         return true
       })
-      .filter((c) => matches(`${nameOf(c)} ${c.contact?.phone ?? ''} ${c.contact?.ig_username ?? ''} ${c.last_message_preview ?? ''}`, query))
+      .filter((c) => matches(`${nameOf(c)} ${c.contact?.phone ?? ''} ${c.contact?.ig_username ?? ''} ${c.contact?.wa_username ?? ''} ${c.last_message_preview ?? ''}`, query))
       .sort((a, b) => (filter === 'seguimiento' ? (following.get(a.id)?.plan?.at ?? Infinity) - (following.get(b.id)?.plan?.at ?? Infinity) : 0) || Number(b.pinned) - Number(a.pinned) || Date.parse(b.last_message_at ?? b.created_at) - Date.parse(a.last_message_at ?? a.created_at))
     return {
       visible: list,

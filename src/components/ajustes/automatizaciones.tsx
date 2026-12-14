@@ -242,7 +242,7 @@ export function AutomatizacionesSheet({ open, onOpenChange, start }: SectionProp
                 </Labeled>
 
                 {d.action === 'reply' && (
-                  <Field label="Mensaje" hint="Si alguien manda varios mensajes seguidos, no se le repite la misma respuesta por 12 horas.">
+                  <Field label="Mensaje" hint="No reemplaza tu respuesta: la persona sigue en Por responder. Si manda varios mensajes seguidos, no se le repite por 12 horas.">
                     <Textarea
                       value={d.body}
                       onChange={(e) => editor.patch({ body: e.target.value })}

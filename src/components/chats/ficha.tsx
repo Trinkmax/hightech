@@ -77,7 +77,7 @@ export function Ficha({ conversation, onSell, className }: { conversation: Conve
         )}
         <p className="mt-0.5 flex items-center gap-1.5 text-[14px] text-wa-text-2 lg:text-[13px]">
           {conversation.platform === 'instagram' ? <InstagramLogo size={15} weight="bold" /> : <WhatsappLogo size={15} weight="fill" />}
-          {conversation.platform === 'instagram' ? (contact?.ig_username ? `@${contact.ig_username}` : 'Instagram') : formatPhone(contact?.phone) || 'WhatsApp'}
+          {conversation.platform === 'instagram' ? (contact?.ig_username ? `@${contact.ig_username}` : 'Instagram') : formatPhone(contact?.phone) || (contact?.wa_username ? `@${contact.wa_username}` : 'WhatsApp')}
         </p>
       </div>
 
@@ -98,14 +98,16 @@ export function Ficha({ conversation, onSell, className }: { conversation: Conve
         </div>
       ) : (
         <div className="mt-5 rounded-[18px] bg-wa-field p-3.5">
-          <p className="flex items-center gap-2 text-[15px] font-semibold lg:text-[14px]"><Truck size={18} weight="fill" className="text-sys-orange" /> Chat de proveedor</p>
+          <p className="flex items-center gap-2 text-[15px] font-semibold lg:text-[14px]"><Truck size={18} weight="fill" className="text-sys-orange" /> {conversation.reads_lists ? 'Chat de listas' : 'Chat de proveedor'}</p>
           <p className="mt-1 text-[13.5px] leading-[18px] text-wa-text-2 lg:text-[12.5px]">
-            {supplier ? `Las listas que manda ${supplier.name} por acá se leen solas y actualizan los precios del día.` : 'Vinculalo a un proveedor para que sus listas se lean solas.'}
+            {conversation.reads_lists
+              ? 'Las listas que se reenvían acá se leen solas. Reconocemos de qué proveedor es cada una.'
+              : supplier ? `Las listas que manda ${supplier.name} por acá se leen solas y actualizan los precios del día.` : 'Vinculalo a un proveedor para que sus listas se lean solas.'}
           </p>
           <Link href="/proveedores" className="pressable mt-2.5 flex items-center justify-between rounded-[12px] bg-fill-4 px-3 py-2 text-[14.5px] font-medium lg:text-[13px]">
             {supplier ? `Ver ${supplier.name}` : 'Ir a Proveedores'} <CaretRight size={14} weight="bold" className="text-wa-text-3" />
           </Link>
-          <button type="button" onClick={() => void patch(conversation.id, { kind: 'customer', supplier_id: null })} className="mt-2 text-[13px] text-wa-text-2 underline">No es un proveedor</button>
+          <button type="button" onClick={() => void patch(conversation.id, { kind: 'customer', supplier_id: null, reads_lists: false })} className="mt-2 text-[13px] text-wa-text-2 underline">{conversation.reads_lists ? 'No leer más listas acá' : 'No es un proveedor'}</button>
         </div>
       )}
 

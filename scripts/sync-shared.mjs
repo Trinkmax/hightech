@@ -14,6 +14,7 @@ mkdirSync(to, { recursive: true })
 const SHARED = [
   'src/lib/domain/pricing.ts',
   'src/lib/domain/price-list-parser.ts',
+  'src/lib/domain/list-owner.ts',
   'src/lib/chats/pending.ts',
   'src/lib/chats/followups.ts',
 ]

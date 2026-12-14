@@ -107,6 +107,21 @@ ACCESORIOS
 
 Transferencia +3% | Envíos a todo el país`
 
+/** Una sin firma, de alguien que nunca mandó: la que pregunta «¿de quién es?». */
+export const DEMO_UNKNOWN = `📲 *LISTA DEL DÍA* 📲
+Equipos sellados, entrega inmediata
+
+✅ iPhone 17 Pro Max 256gb naranja - USD 1335
+✅ iPhone 17 Pro 256gb plata - USD 1230
+✅ iPhone 17 256gb negro - USD 918
+✅ iPhone 16 Pro 128gb natural - USD 985
+✅ iPhone 16 128gb rosa - USD 788
+✅ iPhone 16e 128gb blanco - USD 580
+✅ iPhone 15 128gb azul - USD 698
+✅ AirPods Pro 2 - USD 208
+
+Pedidos hasta las 18 hs 🚚`
+
 /** La lista de ayer: la misma con algunos precios distintos (para ver qué subió y qué bajó). */
 function yesterday(text: string, changes: [string, string][]): string {
   return changes.reduce((t, [from, to]) => t.replace(from, to), text)

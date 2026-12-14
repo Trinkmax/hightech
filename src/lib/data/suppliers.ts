@@ -13,11 +13,12 @@ import { useCallback, useMemo } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useOrg } from '@/lib/app/providers'
 import type { CartLine } from '@/lib/app/order-cart'
-import type { Condition, Offer, PurchaseOrder, Supplier, SupplierBalance, SupplierSource, SysColor } from '@/lib/db/types'
+import type { Condition, Conversation, LooseList, Offer, PurchaseOrder, Supplier, SupplierBalance, SupplierSource, SysColor } from '@/lib/db/types'
+import type { ListOwner } from '@/lib/domain/list-owner'
 import { arsToUsd, publicPriceUsd, usdToArs, type PricingSettings } from '@/lib/domain/pricing'
 import { callFunction, readFunctionError, supabase } from '@/lib/supabase/client'
 import { chatListTime, daysAgo, fold, matches } from '@/lib/utils'
-import { useOffers, useSuppliers, type OrderWithItems } from './business'
+import { useOffers, usePriceLists, useSuppliers, type OrderWithItems } from './business'
 import { fetchAll, qk, unwrap, useFxRate } from './core'
 
 // ── Movimiento de precios contra la lista anterior ───────────────────────────
@@ -561,6 +562,8 @@ export async function ingestPriceList(p: {
   items: ListItemInput[]
   raw: string
   parser: 'rules' | 'ai'
+  /** Si llegó por WhatsApp y acá sólo se dijo de quién era: cuándo llegó y con qué mensaje. */
+  arrived?: { at: string; messageId: string | null }
 }): Promise<string> {
   return unwrap(
     await supabase.rpc('ingest_price_list', {
@@ -568,8 +571,9 @@ export async function ingestPriceList(p: {
       p_supplier: p.supplierId,
       p_items: p.items,
       p_raw: p.raw.slice(0, 20_000),
-      p_origin: 'manual',
+      p_origin: p.arrived ? 'whatsapp' : 'manual',
       p_parser: p.parser,
+      ...(p.arrived ? { p_received_at: p.arrived.at, p_message: p.arrived.messageId } : {}),
     }),
   ) as string
 }
@@ -623,6 +627,56 @@ export async function readListWithAi(p: {
   if (!res.ok) return { ok: false, ...(await readFunctionError(res)) }
   const body = (await res.json().catch(() => null)) as { items?: unknown } | null
   return { ok: true, items: cleanItems(body?.items) }
+}
+
+// ── De quién es una lista ────────────────────────────────────────────────────
+
+/** Cada proveedor con sus últimas listas, para reconocer de quién es una nueva (ver domain/list-owner). */
+export function useListOwners(): ListOwner[] {
+  const suppliers = useSuppliers()
+  const lists = usePriceLists()
+  return useMemo(
+    () =>
+      (suppliers.data ?? []).filter((s) => s.is_active).map((s) => ({
+        id: s.id,
+        name: s.name,
+        lists: (lists.data ?? []).filter((l) => l.supplier_id === s.id && l.raw_text).slice(0, 3).map((l) => l.raw_text as string),
+      })),
+    [suppliers.data, lists.data],
+  )
+}
+
+/** Las que llegaron y esperan que alguien diga de quién son. */
+export function useLooseLists() {
+  const { orgId } = useOrg()
+  return useQuery({
+    queryKey: qk.looseLists(orgId),
+    queryFn: async () =>
+      unwrap(
+        await supabase.from('loose_lists').select('*').eq('org_id', orgId).eq('status', 'pending').order('received_at', { ascending: false }).limit(30),
+      ) as LooseList[],
+  })
+}
+
+/** Queda resuelta: se cargó (y de quién era) o no servía. Devuelve false si ya la había resuelto otra persona. */
+export async function settleLooseList(id: string, supplierId: string | null): Promise<boolean> {
+  const { data, error } = await supabase
+    .from('loose_lists')
+    .update(supplierId ? { status: 'done', supplier_id: supplierId } : { status: 'dismissed' })
+    .eq('id', id)
+    .eq('status', 'pending')
+    .select('id')
+  if (error) throw error
+  return ((data as unknown[] | null) ?? []).length > 0
+}
+
+/** El chat desde el que alguien del local reenvía listas: se leen solas y deja de contar como un cliente. */
+export async function setListInbox(c: Pick<Conversation, 'id' | 'supplier_id'>, on: boolean): Promise<void> {
+  const { error } = await supabase
+    .from('conversations')
+    .update({ reads_lists: on, kind: on || c.supplier_id ? 'supplier' : 'customer', ...(on ? { waiting_since: null } : {}) })
+    .eq('id', c.id)
+  if (error) throw error
 }
 
 // ── Fuentes (de dónde llegan las listas) ─────────────────────────────────────

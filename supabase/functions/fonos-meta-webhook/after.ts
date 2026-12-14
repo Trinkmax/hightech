@@ -6,6 +6,8 @@
 //  1. Medios de WhatsApp → Storage (bucket fonos-media).
 //  2. Si responde a otro mensaje, se enlaza (reply_to_id).
 //  3. Chat de un proveedor → ¿es una lista de precios? Se interpreta y se guarda.
+//     En el chat donde la gente del local REENVÍA listas de varios proveedores
+//     (reads_lists) se deduce de quién es; si no se puede, se pregunta por ahí mismo.
 //  4. Chat de un cliente → automatizaciones, y con IA activada: etiquetas,
 //     intención y (en modo automático) la respuesta.
 //
@@ -30,7 +32,7 @@ import {
   MEDIA_BUCKET,
   pathSegment,
 } from '../_shared/meta.ts'
-import type { Inbound } from './payload.ts'
+import type { Echo, Inbound } from './payload.ts'
 
 export interface AfterContext {
   orgId: string
@@ -60,26 +62,105 @@ async function step(name: string, ctx: AfterContext, run: () => Promise<unknown>
 
 export async function afterInbound(db: Db, ctx: AfterContext): Promise<void> {
   const { inbound } = ctx
-  if (inbound.mediaId || inbound.mediaUrl) await step('medio', ctx, () => storeMedia(db, ctx))
+  if (inbound.mediaId || inbound.mediaUrl) {
+    await step('medio', ctx, () =>
+      storeMedia(db, {
+        orgId: ctx.orgId, channel: ctx.channel, messageId: ctx.messageId,
+        // WhatsApp puede no mandar el número: la carpeta lleva entonces el id de usuario.
+        who: inbound.from ?? inbound.userId ?? 'sin-id',
+        externalId: inbound.externalId, type: inbound.type, mediaId: inbound.mediaId, mediaUrl: inbound.mediaUrl, filename: inbound.filename, meta: inbound.meta,
+      }))
+  }
   if (inbound.replyTo) await step('cita', ctx, () => linkReply(db, ctx))
   // Una reacción o un aviso no se contestan ni se leen como lista.
   if (inbound.type === 'system') return
-  if (ctx.kind === 'supplier') await step('lista de proveedor', ctx, () => readSupplierList(db, ctx))
+  if (ctx.kind === 'supplier') await step('lista de proveedor', ctx, () => supplierFlow(db, ctx))
   else if (ctx.kind === 'customer') await step('cliente', ctx, () => customerFlow(db, ctx))
+}
+
+// ── Ecos: lo que el negocio contestó desde su teléfono ───────────────────────
+
+export interface EchoJob {
+  orgId: string
+  channel: ChannelRef
+  echo: Echo
+}
+
+// Meta avisa como eco también lo que sale por fonOS, y ese aviso puede llegar
+// antes de que deliver() termine de guardar el id que le devolvió Meta. Se
+// espera un poco para que la base lo reconozca y no lo guarde dos veces.
+const ECHO_WAIT_MS = 6000
+
+/** Guarda los ecos de un evento. Un eco no dispara automatizaciones, IA ni lectura de listas: sólo queda en el chat. */
+export async function afterEchoes(db: Db, jobs: EchoJob[]): Promise<void> {
+  await sleep(ECHO_WAIT_MS)
+  for (const job of jobs) {
+    try {
+      await recordEcho(db, job)
+    } catch (err) {
+      console.error('webhook: eco', JSON.stringify({ org: job.orgId }), errText(err))
+    }
+  }
+}
+
+async function recordEcho(db: Db, { orgId, channel, echo }: EchoJob): Promise<void> {
+  const { data, error } = await db.rpc('record_echo', {
+    p_platform: echo.platform,
+    p_channel_external: echo.channelExternal,
+    p_to: echo.to,
+    p_user_id: echo.userId,
+    p_type: echo.type,
+    p_body: echo.body,
+    p_external_id: echo.externalId,
+    p_media_url: echo.mediaUrl,
+    p_media_mime: echo.mediaMime,
+    p_meta: echo.meta,
+    // Siempre la hora del evento: es cuándo lo mandó la persona, no cuándo nos enteramos.
+    p_at: echo.sentAtMs !== null ? new Date(echo.sentAtMs).toISOString() : null,
+  })
+  if (error) throw new Error(`record_echo: ${errText(error)}`)
+  const result = (data ?? {}) as { ok?: boolean; org_id?: string; message_id?: string | null; duplicate?: boolean; reason?: string }
+  if (!result.ok || result.org_id !== orgId) {
+    console.warn('webhook: eco no guardado', JSON.stringify({ org: orgId, reason: result.reason ?? 'otra_organizacion' }))
+    return
+  }
+  // Ya estaba (salió por fonOS, o Meta repitió el aviso): no hay nada más que hacer.
+  if (result.duplicate || !result.message_id) return
+  if (echo.mediaId || echo.mediaUrl) {
+    await storeMedia(db, {
+      orgId, channel, messageId: result.message_id, who: echo.to ?? echo.userId ?? 'sin-id',
+      externalId: echo.externalId, type: echo.type, mediaId: echo.mediaId, mediaUrl: echo.mediaUrl, filename: echo.filename, meta: echo.meta,
+    })
+  }
 }
 
 // ── 1. Medios ────────────────────────────────────────────────────────────────
 
 const GUESSED_MIME: Record<string, string> = { image: 'image/jpeg', video: 'video/mp4', audio: 'audio/mp4' }
 
+interface MediaJob {
+  orgId: string
+  channel: ChannelRef
+  messageId: string
+  /** De quién es el chat (número, id de usuario o id de Instagram): es la carpeta del archivo. */
+  who: string
+  externalId: string
+  type: string
+  mediaId: string | null
+  mediaUrl: string | null
+  filename: string | null
+  meta: Record<string, unknown> | null
+}
+
 /**
  * Copia el adjunto al bucket. WhatsApp manda un id (se baja con el token del
  * canal); Instagram, una URL de su CDN que vence a los pocos días: mientras
  * tanto el mensaje la muestra, y cuando termina la copia pasa a apuntar al bucket.
+ * Vale igual para lo que entra y para lo que el negocio mandó desde su teléfono.
  */
-async function storeMedia(db: Db, ctx: AfterContext): Promise<void> {
-  const { orgId, channel, inbound, messageId } = ctx
-  const meta = inbound.meta ?? {}
+async function storeMedia(db: Db, m: MediaJob): Promise<void> {
+  const { orgId, channel, messageId } = m
+  const meta = m.meta ?? {}
   // Si no se puede bajar, queda anotado el motivo (y en WhatsApp, media_meta.media_id para reintentar a mano).
   const giveUp = async (reason: string) => {
     await db.from('messages').update({ media_meta: { ...meta, media_error: reason } }).eq('id', messageId).eq('org_id', orgId)
@@ -87,17 +168,17 @@ async function storeMedia(db: Db, ctx: AfterContext): Promise<void> {
 
   try {
     let media: DownloadedMedia
-    if (inbound.mediaId) {
+    if (m.mediaId) {
       const token = await getSecret(db, orgId, `channel:${channel.id}:token`)
       if (!token) return await giveUp('sin_token')
-      media = await downloadWhatsAppMedia(channel, token, inbound.mediaId)
+      media = await downloadWhatsAppMedia(channel, token, m.mediaId)
     } else {
-      media = await downloadMetaUrl(inbound.mediaUrl!)
+      media = await downloadMetaUrl(m.mediaUrl!)
       // Instagram no dice el tipo: si el CDN tampoco, se deduce del tipo de mensaje para que el navegador lo pueda mostrar.
-      if (media.mime === 'application/octet-stream') media.mime = GUESSED_MIME[inbound.type] ?? media.mime
+      if (media.mime === 'application/octet-stream') media.mime = GUESSED_MIME[m.type] ?? media.mime
     }
-    // <org>/<quien escribe>/<id del mensaje>.<ext> — el primer tramo es la organización: de eso depende quién puede leerlo.
-    const path = `${orgId}/${pathSegment(inbound.from)}/${pathSegment(inbound.externalId)}.${extensionFor(media.mime, inbound.filename)}`
+    // <org>/<con quién es el chat>/<id del mensaje>.<ext> — el primer tramo es la organización: de eso depende quién puede leerlo.
+    const path = `${orgId}/${pathSegment(m.who)}/${pathSegment(m.externalId)}.${extensionFor(media.mime, m.filename)}`
     const upload = await db.storage.from(MEDIA_BUCKET).upload(path, media.bytes, { contentType: media.mime, upsert: true })
     if (upload.error) throw new Error(`storage: ${upload.error.message}`)
     const { error } = await db
@@ -122,30 +203,94 @@ async function linkReply(db: Db, ctx: AfterContext): Promise<void> {
 
 // ── 3. Listas de proveedores ─────────────────────────────────────────────────
 
-async function readSupplierList(db: Db, ctx: AfterContext): Promise<void> {
+async function supplierFlow(db: Db, ctx: AfterContext): Promise<void> {
   const body = ctx.inbound.type === 'text' ? (ctx.inbound.body ?? '').trim() : ''
   // Una lista trae precios: un «dale, mañana te paso» no vale ni la consulta.
-  if (body.length < 30 || !/\d{3}/.test(body)) return
-  const found = await db
-    .from('supplier_sources')
-    .select('id, supplier_id')
-    .eq('org_id', ctx.orgId)
-    .eq('kind', 'whatsapp')
-    .eq('conversation_id', ctx.conversationId)
-    .eq('is_active', true)
-    .eq('auto_parse', true)
-    .order('created_at')
-    .limit(1)
-  if (found.error) throw new Error(`supplier_sources: ${errText(found.error)}`)
-  const source = found.data?.[0]
-  if (!source) return
+  const maybeList = body.length >= 30 && /\d{3}/.test(body)
+  // Un nombre de proveedor: corto, de un solo renglón y sin números largos.
+  const maybeName = body.length > 0 && body.length <= 60 && !/[\r\n]/.test(body) && !/\d{3}/.test(body)
+  if (!maybeList && !maybeName) return
 
-  // Interpretarla (reglas y, si hace falta, IA) y guardarla es trabajo de
-  // fonos-ingest. Como guarda él, la lista no se pierde aunque a esta función
-  // se le acabe el tiempo esperando la respuesta.
-  const payload = { action: 'supplier_message', org_id: ctx.orgId, source_id: String(source.id), message_id: ctx.messageId, text: body }
-  const saved = await callInternal<{ items?: number; parser?: string }>('fonos-ingest/internal', payload, 145_000)
-  if (saved.items) console.log('webhook: lista de proveedor guardada', JSON.stringify({ org: ctx.orgId, items: saved.items, parser: saved.parser }))
+  if (maybeList) {
+    const found = await db
+      .from('supplier_sources')
+      .select('id, supplier_id')
+      .eq('org_id', ctx.orgId)
+      .eq('kind', 'whatsapp')
+      .eq('conversation_id', ctx.conversationId)
+      .eq('is_active', true)
+      .eq('auto_parse', true)
+      .order('created_at')
+      .limit(1)
+    if (found.error) throw new Error(`supplier_sources: ${errText(found.error)}`)
+    const source = found.data?.[0]
+    if (source) {
+      // El chat de UN proveedor. Interpretarla (reglas y, si hace falta, IA) y
+      // guardarla es trabajo de fonos-ingest. Como guarda él, la lista no se pierde
+      // aunque a esta función se le acabe el tiempo esperando la respuesta.
+      const payload = { action: 'supplier_message', org_id: ctx.orgId, source_id: String(source.id), message_id: ctx.messageId, text: body }
+      const saved = await callInternal<{ items?: number; parser?: string }>('fonos-ingest/internal', payload, 145_000)
+      if (saved.items) console.log('webhook: lista de proveedor guardada', JSON.stringify({ org: ctx.orgId, items: saved.items, parser: saved.parser }))
+      return
+    }
+  }
+
+  // Sin fuente propia: ¿es el chat donde la gente del local reenvía las listas
+  // que le llegan por comunidades y grupos? Ahí no hay remitente que diga de quién son.
+  const chat = await db
+    .from('conversations')
+    .select('id, org_id, channel_id, contact_id, platform, kind, reads_lists')
+    .eq('id', ctx.conversationId)
+    .eq('org_id', ctx.orgId)
+    .maybeSingle()
+  if (chat.error) throw new Error(`conversations: ${errText(chat.error)}`)
+  if (!chat.data || chat.data.kind !== 'supplier' || chat.data.reads_lists !== true) return
+  const conv = chat.data as ConversationRef
+  const reply = maybeList ? await forwardedList(ctx, body) : await assignList(ctx, body)
+  if (!reply) return
+  // Se le contesta a quien la reenvió (es gente del local). Es un aviso automático:
+  // si no se puede entregar queda como fallido, y no dispara nada más.
+  const sent = await deliverText(db, conv, { body: reply.slice(0, MAX_TEXT[conv.platform]), sender: 'automation', allowSimulated: false })
+  if (!sent.ok) console.warn('webhook: no se pudo avisar por la lista reenviada', JSON.stringify({ org: ctx.orgId, message: ctx.messageId }))
+}
+
+const products = (n: number) => (n === 1 ? '1 producto' : `${n} productos`)
+const loaded = (n: number) => (n === 1 ? '1 producto cargado' : `${n} productos cargados`)
+/** El nombre va en negrita de WhatsApp: sin los signos que la cortarían. */
+const bold = (name: unknown) => `*${String(name ?? '').replace(/[*_~`\r\n]+/g, ' ').replace(/\s+/g, ' ').trim() || 'el proveedor'}*`
+
+interface ListAnswer {
+  ignored?: boolean
+  held?: boolean
+  unknown?: boolean
+  list_id?: string
+  items?: number
+  supplier_name?: string
+  names?: unknown
+}
+
+/** Una lista reenviada: fonos-ingest la carga si reconoce de quién es; si no, la guarda y acá se pregunta. */
+async function forwardedList(ctx: AfterContext, body: string): Promise<string | null> {
+  const payload = { action: 'forwarded_list', org_id: ctx.orgId, conversation_id: ctx.conversationId, message_id: ctx.messageId, text: body }
+  const res = await callInternal<ListAnswer>('fonos-ingest/internal', payload, 145_000)
+  const count = Number(res.items ?? 0)
+  if (res.held) return `No reconocí de quién es esta lista (${products(count)}). Respondeme con el nombre del proveedor y la cargo.`
+  if (res.list_id) return `✅ ${bold(res.supplier_name)} · ${loaded(count)}`
+  // No era una lista: en ese chat también se charla.
+  return null
+}
+
+/** La respuesta a «¿de quién es?»: fonos-ingest busca la lista que esperaba y el proveedor que nombraron. */
+async function assignList(ctx: AfterContext, body: string): Promise<string | null> {
+  const payload = { action: 'assign_list', org_id: ctx.orgId, conversation_id: ctx.conversationId, reply_to_external_id: ctx.inbound.replyTo, text: body }
+  const res = await callInternal<ListAnswer>('fonos-ingest/internal', payload, 145_000)
+  if (res.list_id) return `✅ ${bold(res.supplier_name)} · ${loaded(Number(res.items ?? 0))}. La próxima la reconozco sola.`
+  if (res.unknown) {
+    const names = (Array.isArray(res.names) ? res.names : []).map((n) => String(n ?? '').trim()).filter(Boolean).slice(0, 8)
+    return `No encontré ese proveedor.${names.length ? ` Los que tenés: ${names.join(', ')}.` : ''} Si es nuevo, cargala desde fonOS.`
+  }
+  // No había ninguna lista esperando (o ya la resolvió otra persona): está charlando.
+  return null
 }
 
 // ── 4. Clientes: automatizaciones e IA ───────────────────────────────────────

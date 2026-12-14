@@ -4,25 +4,29 @@
 // instante qué se entendió, renglón por renglón, ANTES de guardar nada. Cada
 // precio se puede corregir o sacar. Si las reglas no alcanzan, la IA la relee.
 // La otra opción es conectar una planilla de Google, que después se lee sola.
+// De quién es se deduce de la lista (domain/list-owner); si no se reconoce, se
+// pregunta. Es también la hoja que resuelve las que llegaron sin dueño claro.
 //
 // Lo que se tipea vive acá arriba (no adentro de la hoja): si la hoja se cierra
 // sin querer, al volver a abrirla el texto pegado sigue estando.
 
 import { memo, useCallback, useId, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
-import { BatteryMedium, CaretRight, ClipboardText, Sparkle, X } from '@phosphor-icons/react'
+import { ArrowBendUpRight, BatteryMedium, CaretRight, ClipboardText, Sparkle, X } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import { useOrg } from '@/lib/app/providers'
 import { useOffers, useSources, useSuppliers } from '@/lib/data/business'
 import { qk } from '@/lib/data/core'
 import {
-  addSource, createSupplier, ingestPriceList, isSheetUrl, nextSupplierColor, readListWithAi, syncSheet, updateSource,
-  updateSupplier, useInvalidate, type ListItemInput,
+  addSource, createSupplier, ingestPriceList, isSheetUrl, nextSupplierColor, readListWithAi, settleLooseList, syncSheet, updateSource,
+  updateSupplier, useInvalidate, useListOwners, type ListItemInput,
 } from '@/lib/data/suppliers'
+import type { LooseList } from '@/lib/db/types'
+import { guessOwner } from '@/lib/domain/list-owner'
 import { csvToText, parsePriceList } from '@/lib/domain/price-list-parser'
 import { haptic } from '@/lib/haptics'
 import { errorMessage } from '@/lib/supabase/client'
-import { cn, daysAgo, fold, hora, num, plural } from '@/lib/utils'
+import { cn, dateTime, daysAgo, fold, hora, num, plural } from '@/lib/utils'
 import { AnimatedNumber } from '@/components/ui/bits'
 import { Button, IconButton } from '@/components/ui/button'
 import { Pill, Segmented } from '@/components/ui/controls'
@@ -142,12 +146,16 @@ type Modo = 'texto' | 'planilla'
 type Edicion = { removed?: boolean; price?: number }
 
 export function CargarLista({
-  open, onOpenChange, preset,
+  open, onOpenChange, preset, loose, onComunidades,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   /** El proveedor con el que se abre (por ejemplo, desde «Sin lista hoy»). */
   preset?: string | null
+  /** Una que ya llegó y no se supo de quién es: se abre con su texto. */
+  loose?: LooseList | null
+  /** «¿Te llegan por una comunidad?»: abre la explicación. */
+  onComunidades: () => void
 }) {
   const { orgId } = useOrg()
   const desktop = useIsDesktop()
@@ -155,6 +163,7 @@ export function CargarLista({
   const suppliers = useSuppliers()
   const offers = useOffers()
   const sources = useSources()
+  const owners = useListOwners()
   const formId = useId()
   const formRef = useRef<HTMLFormElement>(null)
   const abort = useRef<AbortController | null>(null)
@@ -173,6 +182,8 @@ export function CargarLista({
   /** La fuente que se creó en este intento: si la planilla falla y se corrige el link, no se duplica. */
   const [savedSource, setSavedSource] = useState<{ id: string; supplierId: string } | null>(null)
   const [busy, setBusy] = useState(false)
+  /** De qué lista sin dueño es el texto que está puesto. */
+  const [looseId, setLooseId] = useState<string | null>(null)
 
   const all = useMemo(() => suppliers.data ?? [], [suppliers.data])
   const active = useMemo(() => all.filter((s) => s.is_active), [all])
@@ -182,7 +193,15 @@ export function CargarLista({
   const suggested =
     active.length === 1 ? active[0].id : active.find((s) => !s.last_list_at || daysAgo(s.last_list_at) > 0)?.id ?? ''
   const known = supplier === NUEVO || active.some((s) => s.id === supplier)
-  const choice = active.length === 0 && !suppliers.isPending ? NUEVO : known ? supplier : suggested
+
+  // Con una lista pegada manda lo que dice la lista. Si no se la reconoce no se elige por nadie:
+  // es preferible preguntar a cargarle los precios al proveedor equivocado.
+  const source = useDemorado(text, 250)
+  const reading = text !== source
+  const guess = useMemo(() => (source.trim() && owners.length > 1 ? guessOwner(preparar(source), owners) : null), [source, owners])
+  const hinted = looseId && loose?.supplier_id && active.some((s) => s.id === loose.supplier_id) ? loose.supplier_id : null
+  const auto = !text.trim() || reading || active.length < 2 ? suggested : guess?.id ?? hinted ?? ''
+  const choice = active.length === 0 && !suppliers.isPending ? NUEVO : known ? supplier : auto
 
   // Al abrir con un proveedor pedido (desde «Sin lista hoy», desde su hoja), queda elegido.
   const [wasOpen, setWasOpen] = useState(false)
@@ -191,6 +210,13 @@ export function CargarLista({
     if (open) {
       setAiError(null)
       setSheetError(null)
+      if ((loose?.id ?? null) !== looseId) {
+        // Entra una que ya había llegado (o se vuelve a la hoja vacía): se arranca de cero.
+        limpiar()
+        setLooseId(loose?.id ?? null)
+        if (loose) setText(loose.raw_text)
+        setMode('texto')
+      }
       if (preset && preset !== choice) {
         setSupplier(preset)
         if (choice) {
@@ -215,7 +241,6 @@ export function CargarLista({
   const defaultCondition = condition ?? usual
 
   // Lo que se entendió, mientras se tipea.
-  const source = useDemorado(text, 250)
   const parsed = useMemo(
     () => (source.trim() ? parsePriceList(preparar(source), { defaultCondition }) : null),
     [source, defaultCondition],
@@ -230,7 +255,6 @@ export function CargarLista({
   const dudosos = listos.filter((f) => dudoso(f.item, priceOf(f))).length
   const ignored = usingAi ? [] : parsed?.ignored ?? []
   const sinPrecio = ignored.length + (visibles.length - listos.length)
-  const waiting = text !== source
   const currency = usingAi ? 'USD' : parsed?.stats.currency ?? 'none'
 
   const onPrice = useCallback((key: string, value: number) => setEdits((e) => ({ ...e, [key]: { ...e[key], price: value } })), [])
@@ -239,7 +263,7 @@ export function CargarLista({
     setEdits((e) => ({ ...e, [key]: { ...e[key], removed: true } }))
   }, [])
 
-  const canSave = mode === 'texto' ? hasSupplier && listos.length > 0 && !waiting : hasSupplier && url.trim().length > 0
+  const canSave = mode === 'texto' ? hasSupplier && listos.length > 0 && !reading : hasSupplier && url.trim().length > 0
 
   function cerrar(next: boolean) {
     if (!next) abort.current?.abort()
@@ -257,6 +281,7 @@ export function CargarLista({
     setSupplier('')
     setNewName('')
     setSavedSource(null)
+    setLooseId(null)
   }
 
   /** El proveedor elegido; si es nuevo, se crea recién acá (al guardar). */
@@ -289,15 +314,42 @@ export function CargarLista({
         return { ...f.item, variant_label: nombreDe(f.item), price_usd: usd ? price : null, price_ars: usd ? null : price }
       })
       const { id, name } = await resolverProveedor()
-      await ingestPriceList({ orgId, supplierId: id, items, raw: preparar(text), parser: usingAi ? 'ai' : 'rules' })
-      void invalidate(qk.offers(orgId), qk.lists(orgId), qk.suppliers(orgId))
+      const held = looseId && loose?.id === looseId ? loose : null
+      await ingestPriceList({
+        orgId, supplierId: id, items, raw: preparar(text), parser: usingAi ? 'ai' : 'rules',
+        ...(held ? { arrived: { at: held.received_at, messageId: held.message_id } } : {}),
+      })
+      if (held) {
+        await settleLooseList(held.id, id)
+        // Entró por un puente: ese chat ya queda atado a este proveedor.
+        if (held.external_ref) await addSource({ orgId, supplierId: id, kind: 'api', external_ref: held.external_ref, label: held.chat_name ?? 'Puente de WhatsApp' })
+      }
+      void invalidate(qk.offers(orgId), qk.lists(orgId), qk.suppliers(orgId), qk.looseLists(orgId), qk.sources(orgId))
       haptic('success')
-      toast.success(`Lista de ${name} cargada · ${plural(items.length, 'producto', 'productos')}`)
+      toast.success(`Lista de ${name} cargada · ${plural(items.length, 'producto', 'productos')}`, {
+        description: !guess && active.length > 1 ? 'La próxima la reconocemos sola.' : undefined,
+      })
       limpiar()
       onOpenChange(false)
     } catch (err) {
       haptic('warning')
       toast.error('No se pudo guardar la lista', { description: errorMessage(err) })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function descartar() {
+    if (!looseId || busy) return
+    setBusy(true)
+    try {
+      await settleLooseList(looseId, null)
+      void invalidate(qk.looseLists(orgId))
+      toast('Descartada')
+      limpiar()
+      onOpenChange(false)
+    } catch (err) {
+      toast.error(errorMessage(err))
     } finally {
       setBusy(false)
     }
@@ -395,12 +447,20 @@ export function CargarLista({
   }
 
   const hasText = text.trim().length > 0
+  const guessed = guess ? active.find((s) => s.id === guess.id) ?? null : null
+  const recognized = !known && !!guess && choice === guess.id
+  const todayHint = listToday
+    ? `Ya cargaste una lista suya hoy a las ${hora(listToday)}. Los precios que repita se actualizan; lo que no esté en esta se mantiene.`
+    : null
+  const ownerHint = recognized
+    ? guess.by === 'nombre' ? 'La reconocimos: la lista lo nombra.' : 'La reconocimos por el formato: es como las que manda siempre.'
+    : hasText && !reading && !choice ? 'No la reconocimos. Elegí de quién es y la próxima la reconocemos sola.' : null
   return (
     <Sheet
       open={open}
       onOpenChange={cerrar}
-      title="Cargar lista"
-      description="Nada se guarda hasta que lo revisás."
+      title={looseId ? '¿De quién es esta lista?' : 'Cargar lista'}
+      description={looseId && loose ? `${loose.chat_name ?? 'Reenviada por WhatsApp'} · ${dateTime(loose.received_at)}` : 'Nada se guarda hasta que lo revisás.'}
       size="lg"
       tall
       footer={
@@ -424,11 +484,7 @@ export function CargarLista({
           active.length > 0 && (
             <Field
               label="Proveedor"
-              hint={
-                listToday
-                  ? `Ya cargaste una lista suya hoy a las ${hora(listToday)}. Los precios que repita se actualizan; lo que no esté en esta se mantiene.`
-                  : undefined
-              }
+              hint={[ownerHint, todayHint].filter(Boolean).join(' ') || undefined}
             >
               <Select value={choice} onChange={(e) => setSupplier(e.target.value)}>
                 <option value="" disabled>
@@ -445,6 +501,14 @@ export function CargarLista({
             </Field>
           )
         )}
+        {known && supplier !== NUEVO && guessed && guessed.id !== supplier && (
+          <Aviso tone="orange" className="flex items-center gap-3">
+            <span className="min-w-0 flex-1">Esta lista parece de {guessed.name}.</span>
+            <button type="button" onClick={() => setSupplier(guessed.id)} className="pressable relative shrink-0 font-semibold before:absolute before:-inset-x-3 before:-inset-y-3.5 before:content-['']">
+              Cambiar
+            </button>
+          </Aviso>
+        )}
         {choice === NUEVO && (
           <Field label={active.length > 0 ? 'Nombre del proveedor nuevo' : '¿De quién es la lista?'} hint="Se crea al guardar.">
             <Input
@@ -459,14 +523,16 @@ export function CargarLista({
           </Field>
         )}
 
-        <Segmented<Modo>
-          value={mode}
-          onChange={setMode}
-          options={[
-            { value: 'texto', label: 'Texto' },
-            { value: 'planilla', label: 'Planilla' },
-          ]}
-        />
+        {!looseId && (
+          <Segmented<Modo>
+            value={mode}
+            onChange={setMode}
+            options={[
+              { value: 'texto', label: 'Texto' },
+              { value: 'planilla', label: 'Planilla' },
+            ]}
+          />
+        )}
 
         {mode === 'texto' ? (
           <div>
@@ -497,6 +563,28 @@ export function CargarLista({
                   Pegar
                 </Button>
               </div>
+            )}
+            {!hasText && (
+              <button
+                type="button"
+                onClick={() => {
+                  cerrar(false)
+                  onComunidades()
+                }}
+                className="pressable mt-4 flex w-full items-center gap-3 rounded-[18px] bg-fill-4 px-4 py-3 text-left lg:rounded-[14px]"
+              >
+                <ArrowBendUpRight size={22} weight="bold" className="shrink-0 text-sys-green" />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[15px] leading-5 font-semibold lg:text-[13.5px]">¿Te llegan por una comunidad o un grupo?</span>
+                  <span className="block text-[13px] leading-[18px] text-ink-2 lg:text-[12px]">Reenvialas al WhatsApp del local y se cargan solas.</span>
+                </span>
+                <CaretRight size={14} weight="bold" className="shrink-0 text-ink-3" />
+              </button>
+            )}
+            {looseId && (
+              <button type="button" onClick={() => void descartar()} className="pressable mt-1 flex h-11 items-center px-1 text-[14px] font-medium text-sys-red lg:h-8 lg:text-[13px]">
+                No sirve, descartarla
+              </button>
             )}
           </div>
         ) : (
@@ -539,7 +627,7 @@ export function CargarLista({
                   <AnimatedNumber value={listos.length} format={entero} intro />{' '}
                   {listos.length === 1 ? 'producto detectado' : 'productos detectados'}
                 </>
-              ) : waiting ? (
+              ) : reading ? (
                 'Leyendo…'
               ) : (
                 'No encontramos productos con precio'
@@ -615,7 +703,7 @@ export function CargarLista({
             </Aviso>
           )}
 
-          {!waiting && listos.length === 0 && !aiError && (
+          {!reading && listos.length === 0 && !aiError && (
             <Aviso tone="orange" className="mt-3">
               Revisá que hayas pegado la lista completa, con sus precios. Si está escrita de una forma rara, probá «Mejorar con IA».
             </Aviso>
@@ -637,7 +725,7 @@ export function CargarLista({
                   />
                 </div>
               )}
-              <Grupo className={cn('mt-3 transition-opacity duration-200', (waiting || aiBusy) && 'opacity-50')}>
+              <Grupo className={cn('mt-3 transition-opacity duration-200', (reading || aiBusy) && 'opacity-50')}>
                 {visibles.map((f) => (
                   <FilaPreview key={f.key} fila={f} price={priceOf(f)} onPrice={onPrice} onRemove={onRemove} />
                 ))}

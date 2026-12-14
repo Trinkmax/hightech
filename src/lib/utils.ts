@@ -155,7 +155,8 @@ export function timeAgo(iso: string | null | undefined, now = Date.now()): strin
 
 // ── Texto ────────────────────────────────────────────────────────────────────
 export function initials(name: string | null | undefined): string {
-  const parts = (name ?? '').trim().split(/\s+/).filter((p) => /\p{L}|\d/u.test(p))
+  // Sólo letras y números: «Nacho (depósito)» es ND, no «N(».
+  const parts = (name ?? '').split(/\s+/).map((p) => p.replace(/[^\p{L}\p{N}]/gu, '')).filter(Boolean)
   if (parts.length === 0) return '?'
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase()

@@ -11,11 +11,12 @@ import { useCart } from '@/lib/app/order-cart'
 import { useOrg } from '@/lib/app/providers'
 import { useOffers, useOrders } from '@/lib/data/business'
 import type { BoardFilter } from '@/lib/data/suppliers'
-import type { SupplierBalance } from '@/lib/db/types'
+import type { LooseList, SupplierBalance } from '@/lib/db/types'
 import { Screen } from '@/components/shell/screen'
 import { GlassButton } from '@/components/ui/button'
 import { Segmented } from '@/components/ui/controls'
 import { CargarLista } from '@/components/proveedores/cargar-lista'
+import { Comunidades, SinDueno } from '@/components/proveedores/comunidades'
 import { useHoja } from '@/components/proveedores/comun'
 import { HojaProveedor } from '@/components/proveedores/hoja-proveedor'
 import { FormProveedor, ListaProveedores } from '@/components/proveedores/lista-proveedores'
@@ -51,7 +52,8 @@ export default function Vista() {
   const [view, setViewState] = useState<Pestana>(leerPestana)
   const [filtros, setFiltros] = useState<BoardFilter>(FILTROS_INICIALES)
   const [pedido, setPedido] = useState(false)
-  const cargar = useHoja<{ supplierId: string | null }>()
+  const cargar = useHoja<{ supplierId: string | null; loose?: LooseList }>()
+  const [comunidades, setComunidades] = useState(false)
   const proveedor = useHoja<string>()
   const form = useHoja<{ supplier: SupplierBalance | null }>()
   const rendir = useHoja<string>()
@@ -62,8 +64,9 @@ export default function Vista() {
     escribirUrl({ v: next === 'precios' ? null : next })
   }, [])
 
-  // Atajos para llegar desde otras secciones: ?p=<proveedor> abre su hoja y
-  // ?a=cargar abre «Cargar lista». Se consumen: recargar no los repite.
+  // Atajos para llegar desde otras secciones: ?p=<proveedor> abre su hoja,
+  // ?a=cargar abre «Cargar lista» y ?a=comunidades explica cómo reenviarlas.
+  // Se consumen: recargar no los repite.
   const { show: abrirProveedor } = proveedor
   const { show: abrirCargar } = cargar
   useEffect(() => {
@@ -73,6 +76,9 @@ export default function Vista() {
     if (!p && !a) return
     if (p) abrirProveedor(p)
     if (a === 'cargar') abrirCargar({ supplierId: p })
+    // Se abre al llegar por un enlace: es una reacción a la URL, no estado derivado.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (a === 'comunidades') setComunidades(true)
     escribirUrl({ p: null, a: null })
   }, [abrirProveedor, abrirCargar])
 
@@ -117,12 +123,14 @@ export default function Vista() {
       }
     >
       <div key={view} className="animate-fade">
+        {view === 'precios' && <SinDueno onOpen={(loose) => cargar.show({ supplierId: null, loose })} />}
         {view === 'precios' && (
           <Precios
             filtros={filtros}
             onFiltros={setFiltros}
             onCargar={(supplierId) => cargar.show({ supplierId: supplierId ?? null })}
             onProveedor={proveedor.show}
+            onComunidades={() => setComunidades(true)}
           />
         )}
         {view === 'proveedores' && <ListaProveedores onOpen={proveedor.show} onNuevo={() => form.show({ supplier: null })} />}
@@ -142,6 +150,7 @@ export default function Vista() {
         onRendir={rendir.show}
         onEditar={(supplier) => form.show({ supplier })}
         onCargar={(supplierId) => cargar.show({ supplierId })}
+        onComunidades={() => setComunidades(true)}
       />
       {/* Estas se abren también desde la hoja del proveedor: quedan por encima. */}
       <Rendir supplierId={rendir.target} open={rendir.open} onOpenChange={rendir.onOpenChange} />
@@ -154,7 +163,14 @@ export default function Vista() {
           if (!form.target?.supplier) proveedor.show(supplierId)
         }}
       />
-      <CargarLista open={cargar.open} onOpenChange={cargar.onOpenChange} preset={cargar.target?.supplierId ?? null} />
+      <CargarLista
+        open={cargar.open}
+        onOpenChange={cargar.onOpenChange}
+        preset={cargar.target?.supplierId ?? null}
+        loose={cargar.target?.loose ?? null}
+        onComunidades={() => setComunidades(true)}
+      />
+      <Comunidades open={comunidades} onOpenChange={setComunidades} onPegar={() => cargar.show({ supplierId: null })} />
     </Screen>
   )
 }

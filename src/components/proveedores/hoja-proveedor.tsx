@@ -166,8 +166,9 @@ function FilaFuente({
 
 /** Elegir cuál de los chats de WhatsApp es el del proveedor. */
 function ElegirChat({
-  supplier, taken, value, onChange,
+  supplier, taken, value, onChange, onComunidades,
 }: {
+  onComunidades: () => void
   supplier: SupplierBalance
   taken: Set<string>
   value: string
@@ -204,7 +205,14 @@ function ElegirChat({
     )
   }
   return (
-    <Field hint="Lo que te escriba directo a ese chat se lee como lista de precios, y deja de contar como un cliente esperando. Sus grupos no entran por la conexión oficial de WhatsApp, y sus difusiones pueden no llegar.">
+    <Field
+      hint={
+        <>
+          Lo que te escriba directo a ese chat se lee como lista de precios, y deja de contar como un cliente esperando. Si las pasa por una comunidad o un grupo,{' '}
+          <button type="button" onClick={onComunidades} className="font-medium text-tint">reenvialas al local</button>.
+        </>
+      }
+    >
       <Select
         value={value}
         onChange={(e) => onChange(e.target.value, options.find((o) => o.id === e.target.value)?.label ?? '')}
@@ -226,8 +234,9 @@ function ElegirChat({
 type NuevaClase = 'sheet' | 'whatsapp' | 'api'
 
 function NuevaFuente({
-  supplier, taken, onClose,
+  supplier, taken, onClose, onComunidades,
 }: {
+  onComunidades: () => void
   supplier: SupplierBalance
   taken: Set<string>
   onClose: () => void
@@ -317,7 +326,7 @@ function NuevaFuente({
         </Field>
       )}
       {kind === 'whatsapp' && (
-        <ElegirChat supplier={supplier} taken={taken} value={chat.id} onChange={(id, label) => setChat({ id, label })} />
+        <ElegirChat supplier={supplier} taken={taken} value={chat.id} onChange={(id, label) => setChat({ id, label })} onComunidades={onComunidades} />
       )}
       {kind === 'api' && (
         <Field hint="El identificador del grupo o la difusión que manda tu gateway (Evolution, WAHA…). La clave de API se crea en Ajustes.">
@@ -350,7 +359,7 @@ function NuevaFuente({
   )
 }
 
-function Fuentes({ supplier }: { supplier: SupplierBalance }) {
+function Fuentes({ supplier, onComunidades }: { supplier: SupplierBalance; onComunidades: () => void }) {
   const { orgId } = useOrg()
   const qc = useQueryClient()
   const invalidate = useInvalidate()
@@ -453,7 +462,7 @@ function Fuentes({ supplier }: { supplier: SupplierBalance }) {
         )
       )}
 
-      {adding && <NuevaFuente supplier={supplier} taken={taken} onClose={() => setAdding(false)} />}
+      {adding && <NuevaFuente supplier={supplier} taken={taken} onClose={() => setAdding(false)} onComunidades={onComunidades} />}
 
       <Confirm
         open={!!quitar}
@@ -733,12 +742,13 @@ function HistorialListas({ supplier, onCargar }: { supplier: SupplierBalance; on
 // ── La hoja ──────────────────────────────────────────────────────────────────
 
 function Contenido({
-  supplier: s, onRendir, onEditar, onCargar, onClose,
+  supplier: s, onRendir, onEditar, onCargar, onComunidades, onClose,
 }: {
   supplier: SupplierBalance
   onRendir: (supplierId: string) => void
   onEditar: (supplier: SupplierBalance) => void
   onCargar: (supplierId: string) => void
+  onComunidades: () => void
   onClose: () => void
 }) {
   const { orgId } = useOrg()
@@ -803,7 +813,7 @@ function Contenido({
         {s.notes && <p className="px-4 py-3 text-[15px] leading-5 whitespace-pre-wrap text-ink-2 lg:text-[13.5px] lg:leading-[19px]">{s.notes}</p>}
       </Grupo>
 
-      <Fuentes supplier={s} />
+      <Fuentes supplier={s} onComunidades={onComunidades} />
       <EnElLocal supplier={s} />
       <CuentaCorriente supplier={s} rows={rows} loading={ledger.isPending} error={ledger.data ? null : ledger.error} />
       <HistorialListas supplier={s} onCargar={() => onCargar(s.id)} />
@@ -843,7 +853,7 @@ function Contenido({
 }
 
 export function HojaProveedor({
-  supplierId, open, onOpenChange, onRendir, onEditar, onCargar,
+  supplierId, open, onOpenChange, onRendir, onEditar, onCargar, onComunidades,
 }: {
   supplierId: string | null
   open: boolean
@@ -851,6 +861,7 @@ export function HojaProveedor({
   onRendir: (supplierId: string) => void
   onEditar: (supplier: SupplierBalance) => void
   onCargar: (supplierId: string) => void
+  onComunidades: () => void
 }) {
   const suppliers = useSuppliers()
   const supplier = suppliers.data?.find((s) => s.id === supplierId) ?? null
@@ -877,6 +888,7 @@ export function HojaProveedor({
           onRendir={onRendir}
           onEditar={onEditar}
           onCargar={onCargar}
+          onComunidades={onComunidades}
           onClose={() => onOpenChange(false)}
         />
       )}

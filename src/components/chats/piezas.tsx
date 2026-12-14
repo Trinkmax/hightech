@@ -3,8 +3,8 @@
 // Piezas compartidas de los chats: tildes de estado, la vista previa del último
 // mensaje y las etiquetas. Los adjuntos (fotos, audios…) están en media.tsx.
 
-import { memo } from 'react'
-import { Camera, Clock, File as FileIcon, MapPin, Microphone, Sparkle, VideoCamera, WarningCircle } from '@phosphor-icons/react'
+import { memo, type ReactNode } from 'react'
+import { ArrowBendUpRight, Camera, Clock, File as FileIcon, MapPin, Microphone, Sparkle, VideoCamera, WarningCircle } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import type { Conversation, Tag } from '@/lib/db/types'
 import { cn, formatPhone } from '@/lib/utils'
@@ -36,6 +36,50 @@ export function Ticks({ status, className }: { status: string | null | undefined
         <path d="M3 6.6l3.1 3.2L12.7 2" />
       )}
     </svg>
+  )
+}
+
+// ── El formato de WhatsApp ───────────────────────────────────────────────────
+// *negrita*, _cursiva_, ~tachado~, `código` y enlaces. Como en WhatsApp, la marca
+// sólo vale pegada a la palabra y en un mismo renglón: «2 * 3 * 4» queda igual.
+const FORMATO = /```([\s\S]+?)```|((?:https?:\/\/|www\.)[^\s<>]*[^\s<>.,;:!?)\]}'"»])|(?<![\p{L}\p{N}])([*_~`])(?=\S)([^\n]*?\S)\3(?![\p{L}\p{N}])/gu
+
+function conFormato(text: string, links: boolean, key = ''): ReactNode[] {
+  const out: ReactNode[] = []
+  let last = 0
+  for (const m of text.matchAll(FORMATO)) {
+    const [all, block, url, mark, inner] = m
+    if (m.index > last) out.push(text.slice(last, m.index))
+    const k = `${key}${m.index}`
+    if (block) out.push(<code key={k} className="font-mono text-[0.92em]">{block.trim()}</code>)
+    else if (url) {
+      out.push(
+        links
+          ? <a key={k} href={url.startsWith('www.') ? `https://${url}` : url} target="_blank" rel="noopener noreferrer" className="text-wa-tick underline decoration-1 underline-offset-2">{url}</a>
+          : url,
+      )
+    } else if (mark === '`') out.push(<code key={k} className="rounded-[4px] bg-black/10 px-1 font-mono text-[0.92em]">{inner}</code>)
+    else {
+      const children = conFormato(inner, links, `${k}.`)
+      out.push(mark === '*' ? <strong key={k} className="font-semibold">{children}</strong> : mark === '_' ? <em key={k}>{children}</em> : <s key={k}>{children}</s>)
+    }
+    last = m.index + all.length
+  }
+  if (last < text.length) out.push(text.slice(last))
+  return out
+}
+
+export const WaText = memo(function WaText({ text, links = true }: { text: string; links?: boolean }) {
+  return <>{conFormato(text, links)}</>
+})
+
+/** «Reenviado», arriba del mensaje. */
+export function Reenviado({ meta }: { meta: unknown }) {
+  if (!(meta as { forwarded?: unknown } | null)?.forwarded) return null
+  return (
+    <span className="mb-0.5 flex items-center gap-1 text-[12.5px] leading-4 italic opacity-60">
+      <ArrowBendUpRight size={13} weight="bold" /> Reenviado
+    </span>
   )
 }
 
@@ -91,13 +135,15 @@ export const TagPills = memo(function TagPills({ tags, max = 3, className }: { t
 
 /** «+54 9 351 …» o «@usuario»: el renglón chico bajo el nombre. */
 export function subtitleOf(c: Conversation): string {
+  if (c.reads_lists) return 'Listas reenviadas · se leen solas'
   if (c.kind === 'supplier') return 'Proveedor · sus listas se leen solas'
   if (c.platform === 'instagram') return c.contact?.ig_username ? `@${c.contact.ig_username} · Instagram` : 'Instagram'
-  return c.contact?.phone ? `${formatPhone(c.contact.phone)} · WhatsApp` : 'WhatsApp'
+  if (c.contact?.phone) return `${formatPhone(c.contact.phone)} · WhatsApp`
+  return c.contact?.wa_username ? `@${c.contact.wa_username} · WhatsApp` : 'WhatsApp'
 }
 
 export function nameOf(c: Conversation): string {
-  return c.title || c.contact?.name?.trim() || (c.contact?.ig_username ? `@${c.contact.ig_username}` : c.contact?.phone) || 'Sin nombre'
+  return c.title || c.contact?.name?.trim() || (c.contact?.ig_username ? `@${c.contact.ig_username}` : c.contact?.phone) || (c.contact?.wa_username ? `@${c.contact.wa_username}` : 'Sin nombre')
 }
 
 /** El aviso después de mandar. Sin canal conectado no se dice «enviado»: no le llegó a nadie. */

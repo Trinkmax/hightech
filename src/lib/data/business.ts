@@ -175,7 +175,7 @@ export function useContacts() {
     queryKey: qk.contacts(orgId),
     queryFn: async () =>
       unwrap(
-        await supabase.from('contacts').select('*').eq('org_id', orgId).eq('kind', 'customer')
+        await supabase.from('contacts').select('*').eq('org_id', orgId).eq('kind', 'customer').is('merged_into', null)
           .order('created_at', { ascending: false }).limit(500),
       ) as Contact[],
   })

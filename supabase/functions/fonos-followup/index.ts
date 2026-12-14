@@ -247,6 +247,8 @@ function verdict(row: Row, chat: Chat, f: Facts): Verdict {
   return worthFollowing({
     kind: chat.kind, archived: chat.archived, intent: chat.intent, lastInbound: f.lastInbound, lastInboundAt: chat.last_inbound_at,
     lastOutbound: f.lastOutbound, lastOutboundType: f.lastOutboundType,
+    // Después de un toque, lo último que mandamos es nuestro propio texto: no se lo juzga.
+    touches: row.touches,
   })
 }
 
@@ -413,13 +415,14 @@ async function stillDue(db: Db, row: Row, chat: Chat): Promise<boolean> {
   const [f, c, k] = await Promise.all([
     db.from('follow_ups').select('status, step, anchor_at, next_at').eq('id', row.id).eq('org_id', chat.org_id).maybeSingle(),
     db.from('conversations').select('waiting_since, ai_mode, archived').eq('id', chat.id).eq('org_id', chat.org_id).maybeSingle(),
-    db.from('contacts').select('wa_id, ig_id').eq('id', chat.contact_id).eq('org_id', chat.org_id).maybeSingle(),
+    db.from('contacts').select('wa_id, wa_user_id, ig_id').eq('id', chat.contact_id).eq('org_id', chat.org_id).maybeSingle(),
   ])
   if (f.error || c.error || k.error || !f.data || !c.data || !k.data) return false
   const same = (a: unknown, b: string | null) => (typeof a === 'string' && a ? Date.parse(a) : null) === (b ? Date.parse(b) : null)
   if (f.data.status !== 'active' || Number(f.data.step) !== row.step || !same(f.data.anchor_at, row.anchor_at) || !same(f.data.next_at, row.next_at)) return false
   if (c.data.waiting_since || c.data.ai_mode === 'off' || c.data.archived === true) return false
-  return Boolean(chat.platform === 'whatsapp' ? k.data.wa_id : k.data.ig_id)
+  // En WhatsApp alcanza con el número o con el id de usuario (quien usa nombre de usuario puede no mostrar el número).
+  return Boolean(chat.platform === 'whatsapp' ? k.data.wa_id || k.data.wa_user_id : k.data.ig_id)
 }
 
 async function runOrg(db: Db, org: OrgRow, cfg: FollowUpConfig, s: Summary, deadline: number): Promise<void> {

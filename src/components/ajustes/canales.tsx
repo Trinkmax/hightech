@@ -21,7 +21,7 @@ import { EXIT_MS, useAction, useEditor } from './forms'
 import { META_BLANK, MetaApp, type MetaDraft } from './meta-app'
 import { MetaGuia } from './meta-guia'
 import {
-  AddRow, BackButton, DeleteRow, Fields, Group, ListSkeleton, LoadError, NAV_SHEET, Pane, ReadOnlyNote, SaveButton, type SectionProps,
+  AddRow, BackButton, DeleteRow, Fields, Group, ListSkeleton, LoadError, NAV_SHEET, Note, Pane, ReadOnlyNote, SaveButton, type SectionProps,
 } from './parts'
 
 const PLATFORM_NAME: Record<Platform, string> = { whatsapp: 'WhatsApp', instagram: 'Instagram' }
@@ -225,6 +225,13 @@ export function CanalesSheet({ open, onOpenChange }: SectionProps) {
                     onClick={() => setMeta(META_BLANK)}
                   />
                 </Group>
+              )}
+
+              {isAdmin && !channels.isPending && !list.some((c) => c.platform === 'whatsapp' && c.external_id) && (
+                <Note tone="warn" title="Antes de conectar tu WhatsApp">
+                  Para conectar un número, Meta pide borrarlo primero de la app de WhatsApp: en ese celular se pierden sus chats, grupos y comunidades. Si con ese
+                  número recibís las listas de los proveedores, sumá antes otro celular a esas comunidades, o conectá una línea nueva.
+                </Note>
               )}
 
               {isAdmin && <MetaGuia />}

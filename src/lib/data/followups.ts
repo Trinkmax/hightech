@@ -76,7 +76,7 @@ export function useFollowUps() {
       if (!row.next_at) {
         const v = worthFollowing({
           kind: conversation.kind, archived: conversation.archived, intent: conversation.intent, lastInbound: said?.body ?? null,
-          lastInboundAt: conversation.last_inbound_at, lastOutbound: sent?.body ?? null, lastOutboundType: sent?.type ?? null,
+          lastInboundAt: conversation.last_inbound_at, lastOutbound: sent?.body ?? null, lastOutboundType: sent?.type ?? null, touches: row.touches,
         })
         if (!v.ok) continue
       }

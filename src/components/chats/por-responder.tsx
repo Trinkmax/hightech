@@ -37,7 +37,7 @@ import { Textarea } from '@/components/ui/field'
 import { Sheet } from '@/components/ui/sheet'
 import { Mazo, type Direccion, type MazoRef } from './mazo'
 import { Attachment } from './media'
-import { avisarEnvio, Ticks } from './piezas'
+import { avisarEnvio, Ticks, WaText } from './piezas'
 import { cuando, ToqueSheet } from './seguimiento'
 
 type Accion = 'enviar' | 'escribir' | 'chat' | 'esperar' | 'telefono'
@@ -222,7 +222,7 @@ function Tarjeta({
                     {!fondo && <Attachment m={{ ...m, media_meta: null }} interactive={false} />}
                     <div className="relative">
                       <p className={cn('whitespace-pre-wrap', sale && 'line-clamp-4')}>
-                        {m.body}
+                        <WaText text={m.body ?? ''} links={false} />
                         <span className={cn('wa-spacer', sale && 'wa-spacer-out')} data-hora={h} aria-hidden />
                       </p>
                       <span className={cn('wa-meta', sale ? 'wa-meta-out' : 'wa-meta-in')}>{h}{sale && <Ticks status={m.status} />}</span>

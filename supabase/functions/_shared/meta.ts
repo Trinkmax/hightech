@@ -62,6 +62,8 @@ export function metaErrorText(err: MetaError, platform: Platform = 'whatsapp'): 
       return 'WhatsApp no entregó el mensaje para no saturar a esa persona. Probá más tarde.'
     case 131051:
       return 'WhatsApp no acepta ese tipo de mensaje.'
+    case 131062:
+      return 'WhatsApp no deja mandarle ese tipo de mensaje a quien no muestra su número.'
     case 131052:
     case 131053:
       return 'WhatsApp no pudo procesar el archivo adjunto.'
@@ -399,7 +401,7 @@ export async function deliver(db: Db, conv: ConversationRef, p: DeliverParams): 
   const orgId = conv.org_id
 
   const [contactRes, channelRes] = await Promise.all([
-    db.from('contacts').select('wa_id, ig_id').eq('id', conv.contact_id).eq('org_id', orgId).maybeSingle(),
+    db.from('contacts').select('wa_id, ig_id, wa_user_id').eq('id', conv.contact_id).eq('org_id', orgId).maybeSingle(),
     conv.channel_id
       ? db.from('channels').select('id, platform, external_id, waba_id, graph_version, status').eq('id', conv.channel_id).eq('org_id', orgId).maybeSingle()
       : Promise.resolve({ data: null, error: null }),
@@ -408,7 +410,11 @@ export async function deliver(db: Db, conv: ConversationRef, p: DeliverParams): 
   if (channelRes.error) throw new Error(`channels: ${errText(channelRes.error)}`)
 
   const channel = channelRes.data as ChannelRef | null
-  const to = conv.platform === 'whatsapp' ? contactRes.data?.wa_id : contactRes.data?.ig_id
+  const contact = contactRes.data
+  // WhatsApp ya no siempre da el número: a quien usa nombre de usuario se le
+  // escribe por su id de usuario (BSUID). Si tenemos el número, va por el número.
+  const byUserId = conv.platform === 'whatsapp' && !contact?.wa_id && Boolean(contact?.wa_user_id)
+  const to = conv.platform === 'whatsapp' ? contact?.wa_id || contact?.wa_user_id : contact?.ig_id
   const tokenName = channel ? `channel:${channel.id}:token` : null
   const token = channel && tokenName ? await getSecret(db, orgId, tokenName) : null
   // «error» también cuenta como conectado: es un canal real que hay que
@@ -470,9 +476,19 @@ export async function deliver(db: Db, conv: ConversationRef, p: DeliverParams): 
       const { data } = await db.from('messages').select('external_id').eq('id', row.reply_to_id).eq('org_id', orgId).eq('conversation_id', conv.id).maybeSingle()
       replyTo = typeof data?.external_id === 'string' && !RETRY_MARK.test(data.external_id) ? data.external_id : null
     }
-    sent = problem
-      ? { ok: false, error: { code: null, subcode: null, detail: null } }
-      : await sendPayloads(channel!, token!, p.build(conv.platform, String(to), out, replyTo))
+    if (problem) {
+      sent = { ok: false, error: { code: null, subcode: null, detail: null } }
+    } else {
+      const payloads = p.build(conv.platform, String(to), out, replyTo)
+      // Al id de usuario se le manda con `recipient` y SIN `to` (vale para texto, adjuntos y plantillas).
+      if (byUserId) {
+        for (const payload of payloads) {
+          delete payload.to
+          payload.recipient = String(to)
+        }
+      }
+      sent = await sendPayloads(channel!, token!, payloads)
+    }
   } catch (err) {
     // Pase lo que pase entre guardar y mandar, el mensaje no puede quedar colgado en «pending».
     console.error('meta: envío', errText(err))

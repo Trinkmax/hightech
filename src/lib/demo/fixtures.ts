@@ -3,7 +3,7 @@
 // fonos.seed_demo en la base, pero armada en memoria.
 
 import { csvToText, parsePriceList } from '@/lib/domain/price-list-parser'
-import { DEMO_LISTS } from './list-texts'
+import { DEMO_LISTS, DEMO_UNKNOWN } from './list-texts'
 
 type Row = Record<string, any>
 
@@ -16,7 +16,7 @@ export interface DemoDb {
   stock_items: Row[]; payment_plans: Row[]; promotions: Row[]; sales: Row[]; sale_items: Row[]; sale_payments: Row[]
   supplier_ledger: Row[]; supplier_settlements: Row[]; purchase_orders: Row[]; purchase_order_items: Row[]
   channels: Row[]; conversations: Row[]; messages: Row[]; tags: Row[]; conversation_tags: Row[]; quick_replies: Row[]
-  automations: Row[]; follow_ups: Row[]; ai_drafts: Row[]; api_keys: Row[]
+  automations: Row[]; follow_ups: Row[]; loose_lists: Row[]; ai_drafts: Row[]; api_keys: Row[]
 }
 
 let counter = 0
@@ -51,7 +51,7 @@ export function buildDemoDb(): DemoDb {
     fx_readings: [], accounts: [], account_movements: [], contacts: [], suppliers: [], supplier_sources: [], price_lists: [],
     price_list_items: [], stock_items: [], payment_plans: [], promotions: [], sales: [], sale_items: [], sale_payments: [],
     supplier_ledger: [], supplier_settlements: [], purchase_orders: [], purchase_order_items: [], channels: [], conversations: [],
-    messages: [], tags: [], conversation_tags: [], quick_replies: [], automations: [], follow_ups: [], ai_drafts: [], api_keys: [],
+    messages: [], tags: [], conversation_tags: [], quick_replies: [], automations: [], follow_ups: [], loose_lists: [], ai_drafts: [], api_keys: [],
   }
 
   // Dólar: 14 días hábiles con varias lecturas (el de hoy sube durante el día).
@@ -123,12 +123,12 @@ export function buildDemoDb(): DemoDb {
     extra: Row = {}, tags: [string, string][] = [],
   ) => {
     const cid = id('ct')
-    db.contacts.push({ id: cid, org_id: org, kind: 'customer', name: null, phone: null, wa_id: null, ig_id: null, ig_username: null, email: null, avatar_url: null, notes: null, created_at: ago(30 * D), ...contact })
+    db.contacts.push({ id: cid, org_id: org, kind: 'customer', name: null, phone: null, wa_id: null, wa_user_id: null, wa_username: null, merged_into: null, ig_id: null, ig_username: null, email: null, avatar_url: null, notes: null, created_at: ago(30 * D), ...contact })
     const conv: Row = {
       id: id('cv'), org_id: org, channel_id: platform === 'whatsapp' ? chWa : chIg, contact_id: cid, platform, kind: 'customer', supplier_id: null,
       title: null, status: 'open', unread_count: 0, pinned: false, archived: false, muted: false, last_message_at: null, last_message_preview: null,
       last_message_dir: null, last_message_type: null, last_message_status: null, last_inbound_at: null, waiting_since: null, snoozed_until: null,
-      ai_mode: null, intent: null, summary: null, created_at: ago(30 * D), ...extra,
+      ai_mode: null, intent: null, summary: null, reads_lists: false, created_at: ago(30 * D), ...extra,
     }
     for (const [dir, body, t, more] of msgs) {
       const inbound = dir === 'in'
@@ -188,6 +188,21 @@ export function buildDemoDb(): DemoDb {
       }
     }
   }
+
+  // Las que pasan por una comunidad las reenvía alguien del local, y el WhatsApp le contesta.
+  const reenviada = { media_meta: { forwarded: true } }
+  const auto = { sender: 'automation' }
+  const zona = DEMO_LISTS.find((l) => l.key === 'zone')!
+  const nuevas = parsePriceList(DEMO_UNKNOWN).items.length
+  const { conv: deListas } = chat({ name: 'Nacho (depósito)', phone: '+5493515550199', wa_id: '5493515550199' }, 'whatsapp', [
+    ['in', zona.text, 58 * MIN, reenviada], ['out', `✅ *Apple Zone* · ${parsePriceList(zona.text).items.length} productos cargados`, 57.9 * MIN, auto],
+    ['in', DEMO_UNKNOWN, 16 * MIN, reenviada],
+    ['out', `No reconocí de quién es esta lista (${nuevas} productos). Respondeme con el nombre del proveedor y la cargo.`, 15.9 * MIN, auto],
+  ], { kind: 'supplier', reads_lists: true, unread_count: 0 })
+  db.loose_lists.push({
+    id: id('ll'), org_id: org, raw_text: DEMO_UNKNOWN, items_count: nuevas, message_id: db.messages.at(-2)!.id, conversation_id: deListas.id,
+    external_ref: null, chat_name: null, status: 'pending', supplier_id: null, received_at: ago(16 * MIN), created_at: ago(16 * MIN),
+  })
 
   // Stock.
   const stock = (title: string, r: Row) =>

@@ -246,6 +246,8 @@ export interface ChatFacts {
   /** Lo último que le mandamos. */
   lastOutbound: string | null
   lastOutboundType: string | null
+  /** Toques ya hechos: lo último que mandamos puede ser uno nuestro. */
+  touches?: number
 }
 
 const fold = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
@@ -267,6 +269,8 @@ export function worthFollowing(f: ChatFacts): Verdict {
   const said = fold(f.lastInbound ?? '')
   if (SAID_NO.test(said)) return no('Dijo que no')
   if (esCierreDeCharla(f.lastInbound)) return no('Cerró la charla')
+  // Si ya hubo un toque, el mensaje que se sigue pasó este filtro en su momento: no se juzga el toque.
+  if (f.touches) return { ok: true }
   if (f.lastOutboundType && f.lastOutboundType !== 'text') return { ok: true }
   const sent = fold(f.lastOutbound ?? '')
   if (SENT_SOMETHING.test(sent)) return { ok: true }

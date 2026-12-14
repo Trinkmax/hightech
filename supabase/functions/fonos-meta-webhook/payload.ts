@@ -15,8 +15,15 @@ export interface Inbound {
   platform: Platform
   /** phone_number_id (WhatsApp) o id de la cuenta de Instagram del negocio. */
   channelExternal: string
-  /** wa_id o id de Instagram de quien escribe. */
-  from: string
+  /**
+   * wa_id o id de Instagram de quien escribe. En WhatsApp puede faltar: quien usa
+   * nombre de usuario llega sólo con su id de usuario (`userId`).
+   */
+  from: string | null
+  /** WhatsApp: el id de usuario (BSUID, «US.1349…»). Viene siempre; el número, no. */
+  userId: string | null
+  /** WhatsApp: el nombre de usuario, si lo tiene. */
+  username: string | null
   name: string | null
   /** wamid / mid: identifica el mensaje y evita duplicados. */
   externalId: string
@@ -34,6 +41,29 @@ export interface Inbound {
   meta: Record<string, unknown> | null
   /** El mensaje al que responde (id de Meta), si lo citó. */
   replyTo: string | null
+}
+
+/**
+ * Un mensaje que mandó el propio negocio y que Meta avisa como «eco»: lo que se
+ * contesta desde el teléfono (app de Instagram, WhatsApp Business) y también lo
+ * que sale por la API. La base descarta lo que ya tiene guardado.
+ */
+export interface Echo {
+  platform: Platform
+  channelExternal: string
+  /** A quién se le escribió: wa_id o id de Instagram (en WhatsApp puede faltar). */
+  to: string | null
+  /** WhatsApp: el id de usuario (BSUID) del destinatario. */
+  userId: string | null
+  externalId: string
+  type: string
+  body: string | null
+  sentAtMs: number | null
+  mediaId: string | null
+  mediaUrl: string | null
+  mediaMime: string | null
+  filename: string | null
+  meta: Record<string, unknown> | null
 }
 
 export interface StatusUpdate {
@@ -72,41 +102,21 @@ function compact(meta: Json): Json | null {
 
 const WA_MEDIA = new Set(['image', 'video', 'audio', 'document', 'sticker'])
 
-function whatsappMessage(raw: unknown, phoneNumberId: string, names: Map<string, string>, fallbackName: string | null): Inbound | null {
-  const msg = obj(raw)
-  const from = (str(msg.from) ?? '').replace(/\D/g, '')
-  const id = str(msg.id)
-  const type = str(msg.type) ?? 'unknown'
-  // «request_welcome» avisa que alguien abrió el chat por primera vez: no es un mensaje.
-  if (!from || !id || type === 'request_welcome') return null
+interface Content {
+  type: string
+  body: string | null
+  mediaId: string | null
+  mediaMime: string | null
+  filename: string | null
+  meta: Json
+  /** Un tipo que no sabemos mostrar (unsupported, ephemeral o uno que Meta agregó después). */
+  unknown: boolean
+}
 
-  const seconds = finite(msg.timestamp)
-  const context = obj(msg.context)
-  const meta: Json = {}
-  if (context.forwarded === true || context.frequently_forwarded === true) meta.forwarded = true
-  const referral = obj(msg.referral)
-  if (str(referral.source_url) || str(referral.headline)) {
-    // Llegó desde un anuncio «clic a WhatsApp»: sirve para saber de dónde vino.
-    meta.referral = compact({ source_url: str(referral.source_url), headline: str(referral.headline), source_type: str(referral.source_type) })
-  }
-
-  const out: Inbound = {
-    platform: 'whatsapp',
-    channelExternal: phoneNumberId,
-    from,
-    name: names.get(from) ?? fallbackName,
-    externalId: id,
-    type: 'system',
-    body: null,
-    sentAtMs: seconds !== null ? seconds * 1000 : null,
-    mediaId: null,
-    mediaUrl: null,
-    mediaMime: null,
-    filename: null,
-    meta: null,
-    replyTo: str(context.id),
-  }
-
+/** El contenido de un mensaje de WhatsApp, venga de un cliente o del propio negocio. */
+function whatsappContent(msg: Json, type: string): Content {
+  const out: Content = { type: 'system', body: null, mediaId: null, mediaMime: null, filename: null, meta: {}, unknown: false }
+  const meta = out.meta
   if (type === 'text') {
     out.type = 'text'
     out.body = str(obj(msg.text).body)
@@ -157,14 +167,111 @@ function whatsappMessage(raw: unknown, phoneNumberId: string, names: Map<string,
   } else if (type === 'system') {
     out.body = str(obj(msg.system).body) ?? '[Aviso de WhatsApp]'
   } else {
-    // unsupported, ephemeral o un tipo que Meta agregó después.
+    out.unknown = true
     out.body = '[Mensaje no compatible]'
     meta.original_type = type
     meta.error_code = finite(obj(arr(msg.errors)[0]).code)
   }
-
-  out.meta = compact(meta)
   return out
+}
+
+const digits = (v: unknown): string | null => (str(v) ?? '').replace(/\D/g, '') || null
+/** Un id de usuario de WhatsApp (BSUID): se guarda tal cual, sin espacios. */
+const userIdOf = (v: unknown): string | null => str(v)?.trim().slice(0, 160) || null
+
+interface Names {
+  /** Nombre de perfil, por número y por id de usuario. */
+  names: Map<string, string>
+  usernames: Map<string, string>
+  /** Con un solo contacto en el evento, es el de quien escribe aunque los ids no coincidan letra por letra. */
+  onlyName: string | null
+  onlyUsername: string | null
+}
+
+function whatsappMessage(raw: unknown, phoneNumberId: string, who: Names): Inbound | null {
+  const msg = obj(raw)
+  const from = digits(msg.from)
+  const userId = userIdOf(msg.from_user_id)
+  const id = str(msg.id)
+  const type = str(msg.type) ?? 'unknown'
+  // Sin número y sin id de usuario no hay a quién atribuírselo. «request_welcome»
+  // avisa que alguien abrió el chat por primera vez: no es un mensaje.
+  if ((!from && !userId) || !id || type === 'request_welcome') return null
+
+  const seconds = finite(msg.timestamp)
+  const context = obj(msg.context)
+  const content = whatsappContent(msg, type)
+  const meta = content.meta
+  if (context.forwarded === true || context.frequently_forwarded === true) meta.forwarded = true
+  const referral = obj(msg.referral)
+  if (str(referral.source_url) || str(referral.headline)) {
+    // Llegó desde un anuncio «clic a WhatsApp»: sirve para saber de dónde vino.
+    meta.referral = compact({ source_url: str(referral.source_url), headline: str(referral.headline), source_type: str(referral.source_type) })
+  }
+  const known = <T>(map: Map<string, T>): T | undefined => (from ? map.get(from) : undefined) ?? (userId ? map.get(userId) : undefined)
+
+  return {
+    platform: 'whatsapp',
+    channelExternal: phoneNumberId,
+    from,
+    userId,
+    username: known(who.usernames) ?? who.onlyUsername,
+    name: known(who.names) ?? who.onlyName,
+    externalId: id,
+    type: content.type,
+    body: content.body,
+    sentAtMs: seconds !== null ? seconds * 1000 : null,
+    mediaId: content.mediaId,
+    mediaUrl: null,
+    mediaMime: content.mediaMime,
+    filename: content.filename,
+    meta: compact(meta),
+    replyTo: str(context.id),
+  }
+}
+
+// Lo que no es un mensaje nuevo del negocio: borró o editó uno anterior, o reaccionó.
+const ECHO_SKIPPED = new Set(['revoke', 'edit', 'reaction', 'system', 'request_welcome'])
+
+function whatsappEcho(raw: unknown, phoneNumberId: string): Echo | null {
+  const msg = obj(raw)
+  const to = digits(msg.to)
+  const userId = userIdOf(msg.to_user_id)
+  const id = str(msg.id)
+  const type = str(msg.type) ?? 'unknown'
+  if ((!to && !userId) || !id || ECHO_SKIPPED.has(type)) return null
+  const content = whatsappContent(msg, type)
+  // Un tipo que no conocemos no se guarda como si el negocio hubiera escrito «[Mensaje no compatible]».
+  if (content.unknown) return null
+  const seconds = finite(msg.timestamp)
+  return {
+    platform: 'whatsapp',
+    channelExternal: phoneNumberId,
+    to,
+    userId,
+    externalId: id,
+    type: content.type,
+    body: content.body,
+    sentAtMs: seconds !== null ? seconds * 1000 : null,
+    mediaId: content.mediaId,
+    mediaUrl: null,
+    mediaMime: content.mediaMime,
+    filename: content.filename,
+    meta: compact(content.meta),
+  }
+}
+
+/** `value` de un cambio `smb_message_echoes`: lo que el negocio mandó desde la app de WhatsApp Business. */
+export function readWhatsAppEchoes(value: unknown): { phoneNumberId: string | null; echoes: Echo[] } {
+  const v = obj(value)
+  const phoneNumberId = str(obj(v.metadata).phone_number_id)
+  const echoes: Echo[] = []
+  if (!phoneNumberId) return { phoneNumberId: null, echoes }
+  for (const raw of arr(v.message_echoes)) {
+    const echo = whatsappEcho(raw, phoneNumberId)
+    if (echo) echoes.push(echo)
+  }
+  return { phoneNumberId, echoes }
 }
 
 const WA_STATUSES = new Set(['sent', 'delivered', 'read', 'failed'])
@@ -177,20 +284,28 @@ export function readWhatsApp(value: unknown): { phoneNumberId: string | null; me
   const statuses: StatusUpdate[] = []
   if (!phoneNumberId) return { phoneNumberId: null, messages, statuses }
 
-  const names = new Map<string, string>()
-  let fallbackName: string | null = null
+  const who: Names = { names: new Map(), usernames: new Map(), onlyName: null, onlyUsername: null }
   for (const c of arr(v.contacts)) {
     const contact = obj(c)
-    const name = str(obj(contact.profile).name)?.trim().slice(0, 120) ?? null
-    const waId = (str(contact.wa_id) ?? '').replace(/\D/g, '')
-    if (name && waId) names.set(waId, name)
-    fallbackName ??= name
+    const profile = obj(contact.profile)
+    const name = str(profile.name)?.trim().slice(0, 120) ?? null
+    const username = str(profile.username)?.trim().replace(/^@/, '').slice(0, 60) || null
+    // A la persona se la reconoce por su número, por su id de usuario o por los dos.
+    for (const key of [digits(contact.wa_id), userIdOf(contact.user_id)]) {
+      if (!key) continue
+      if (name) who.names.set(key, name)
+      if (username) who.usernames.set(key, username)
+    }
+    who.onlyName ??= name
+    who.onlyUsername ??= username
   }
-  // Con un solo contacto el nombre es de quien escribe aunque los números no coincidan letra por letra.
-  if (arr(v.contacts).length !== 1) fallbackName = null
+  if (arr(v.contacts).length !== 1) {
+    who.onlyName = null
+    who.onlyUsername = null
+  }
 
   for (const raw of arr(v.messages)) {
-    const message = whatsappMessage(raw, phoneNumberId, names, fallbackName)
+    const message = whatsappMessage(raw, phoneNumberId, who)
     if (message) messages.push(message)
   }
   for (const raw of arr(v.statuses)) {
@@ -222,7 +337,7 @@ function httpsUrl(v: unknown): string | null {
   return s && /^https:\/\//i.test(s) ? s : null
 }
 
-function instagramEvent(raw: unknown): Inbound | null {
+function instagramEvent(raw: unknown): Inbound | Echo | null {
   const ev = obj(raw)
   const from = str(obj(ev.sender).id)
   const to = str(obj(ev.recipient).id)
@@ -233,6 +348,8 @@ function instagramEvent(raw: unknown): Inbound | null {
     platform: 'instagram' as const,
     channelExternal: to,
     from,
+    userId: null,
+    username: null,
     name: null,
     sentAtMs,
     mediaId: null,
@@ -243,8 +360,9 @@ function instagramEvent(raw: unknown): Inbound | null {
   if (ev.message) {
     const m = obj(ev.message)
     const mid = str(m.mid)
-    // Los «eco» son nuestros propios envíos; los borrados no traen contenido.
-    if (!mid || m.is_echo === true || m.is_deleted === true) return null
+    // Los borrados no traen contenido. «is_self» es el mensaje de prueba que Meta
+    // hace mandarse a uno mismo al configurar el webhook: no es de ningún cliente.
+    if (!mid || m.is_deleted === true || m.is_self === true) return null
     const text = str(m.text)
     const attachments = arr(m.attachments).map(obj)
     const first = attachments[0]
@@ -268,12 +386,21 @@ function instagramEvent(raw: unknown): Inbound | null {
     } else if (!body && !mapped && httpsUrl(story.url)) {
       body = '[Respuesta a tu historia]'
     }
+    const mediaUrl = mapped ? httpsUrl(obj(first.payload).url) : null
+    if (m.is_echo === true) {
+      // Un «eco»: lo mandó el negocio (sender) a un cliente (recipient). Lo que no sabemos mostrar no se guarda.
+      if (type === 'system') return null
+      return {
+        platform: 'instagram', channelExternal: from, to, userId: null, externalId: mid, type, body, sentAtMs,
+        mediaId: null, mediaUrl, mediaMime: null, filename: null, meta: compact(meta),
+      }
+    }
     return {
       ...base,
       externalId: mid,
       type,
       body,
-      mediaUrl: mapped ? httpsUrl(obj(first.payload).url) : null,
+      mediaUrl,
       meta: compact(meta),
       replyTo: str(replyTo.mid),
     }
@@ -317,16 +444,19 @@ function instagramEvent(raw: unknown): Inbound | null {
  * Una `entry` de Instagram. Los mensajes reales llegan en `messaging`; el botón
  * de prueba del panel de Meta los manda en `changes` (field «messages»).
  */
-export function readInstagram(entry: unknown): Inbound[] {
+export function readInstagram(entry: unknown): { messages: Inbound[]; echoes: Echo[] } {
   const e = obj(entry)
   const events = [
     ...arr(e.messaging),
     ...arr(e.changes).map(obj).filter((c) => c.field === 'messages').map((c) => c.value),
   ]
-  const out: Inbound[] = []
+  const messages: Inbound[] = []
+  const echoes: Echo[] = []
   for (const raw of events) {
-    const message = instagramEvent(raw)
-    if (message) out.push(message)
+    const event = instagramEvent(raw)
+    if (!event) continue
+    if ('to' in event) echoes.push(event)
+    else messages.push(event)
   }
-  return out
+  return { messages, echoes }
 }

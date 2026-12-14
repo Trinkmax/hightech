@@ -134,6 +134,17 @@ test('a quién se sigue y a quién no', () => {
   assert.equal(why({ lastInbound: 'no me convence el color, hay otro?' }), 'sí', 'un «no» cualquiera no es un rechazo')
 })
 
+test('después de un toque no se juzga el toque: se sigue hasta que conteste', () => {
+  const facts: ChatFacts = {
+    kind: 'customer', archived: false, intent: null, lastInbound: 'hola, tenés el 16?', lastInboundAt: iso('2026-12-09 10:00'),
+    lastOutbound: 'No te quiero molestar: te dejo la info por acá. ¡Gracias por escribirnos!', lastOutboundType: 'text',
+  }
+  assert.equal(worthFollowing(facts).ok, false)
+  assert.equal(worthFollowing({ ...facts, touches: 1 }).ok, true)
+  // Pero si dijo que no, se corta igual.
+  assert.equal(worthFollowing({ ...facts, touches: 1, lastInbound: 'no gracias, ya compré' }).ok, false)
+})
+
 test('reconoce de qué producto se hablaba', () => {
   assert.equal(productIn('El iphone 16 pro max 256 está USD 1.300'), 'iPhone 16 Pro Max')
   assert.equal(productIn('Tengo el iPhone 15 y el iPhone 16e en negro'), 'iPhone 16e')

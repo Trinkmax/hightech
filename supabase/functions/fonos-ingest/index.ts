@@ -11,11 +11,14 @@
 //
 //  · POST /fonos-ingest/message  { chat_id, chat_name?, from?, text, timestamp? }
 //      → { ok: true, list_id, items, parser }
-//      → 202 { ok: true, ignored: true, reason: 'chat_sin_proveedor' }
+//      → 202 { ok: true, ignored: true, reason: 'chat_sin_proveedor', held?: true }
 //      → { ok: true, ignored: true, reason: 'sin_lista' | 'sin_texto' | 'lectura_apagada' }
 //    Para gateways de WhatsApp que leen GRUPOS y difusiones (Evolution API,
 //    WAHA, puentes de Baileys): la API oficial de Meta no los entrega. El chat
-//    se asocia a un proveedor con una fuente cuyo external_ref = chat_id.
+//    se asocia a un proveedor con una fuente cuyo external_ref = chat_id. Si el
+//    chat no tiene fuente pero trae una lista clara (3 productos o más, sólo
+//    reglas), queda guardada para que alguien diga de quién es (`held`); de
+//    cualquier otro texto de un chat sin fuente no se guarda nada.
 //
 //  · POST /fonos-ingest/internal — sólo para nuestras funciones (pedido firmado,
 //    ver _shared/internal.ts). Es la ÚNICA función que carga el parser de listas:
@@ -28,6 +31,9 @@
 //          una planilla → { ok, items, unchanged?, message? }
 //      { action: 'clean_items', items }                (fonos-ai, parse_list de la app)
 //          lo que leyó la IA → { items } con la clave de variante y los colores del parser
+//      { action: 'forwarded_list', org_id, conversation_id, message_id?, text }   (webhook de Meta)
+//      { action: 'assign_list', org_id, conversation_id, reply_to_external_id?, text }
+//          listas reenviadas al número del negocio y la respuesta a «¿de quién es?»: ver forwarded.ts
 // =============================================================================
 import { type Db, serviceClient } from '../_shared/clients.ts'
 import { preflight } from '../_shared/cors.ts'
@@ -36,6 +42,7 @@ import { readInternal } from '../_shared/internal.ts'
 import { interpretPriceList } from '../_shared/interpret.ts'
 import { askAiForList, cleanAiItems } from '../_shared/list-items.ts'
 import { savePriceList } from '../_shared/lists.ts'
+import { assignList, forwardedList, holdFromBridge } from './forwarded.ts'
 import { type SheetSource, syncDueSheets, syncSheet } from './sheets.ts'
 
 installRejectionGuard()
@@ -136,8 +143,17 @@ async function message(db: Db, orgId: string, input: Record<string, unknown>): P
     .limit(1)
   if (found.error) throw new Error(`supplier_sources: ${errText(found.error)}`)
   const source = found.data?.[0]
-  // 202: el mensaje llegó bien, pero ese chat no está asociado a ningún proveedor.
-  if (!source) return json({ ok: true, ignored: true, reason: 'chat_sin_proveedor' }, 202)
+  if (!source) {
+    // 202: el mensaje llegó bien, pero ese chat no está asociado a ningún proveedor.
+    // Si trae una lista clara queda guardada para preguntar de quién es.
+    const held = await holdFromBridge(db, orgId, {
+      id: chatId,
+      name: (text(input.chat_name) ?? '').slice(0, 120) || null,
+      text: typeof input.text === 'string' ? input.text : '',
+      receivedAt: when(input.timestamp),
+    })
+    return json({ ok: true, ignored: true, reason: 'chat_sin_proveedor', ...(held ? { held: true } : {}) }, 202)
+  }
   if (source.auto_parse === false) return json({ ok: true, ignored: true, reason: 'lectura_apagada' })
 
   const body = typeof input.text === 'string' ? input.text.trim() : ''
@@ -218,6 +234,10 @@ async function internal(db: Db, input: Record<string, unknown>): Promise<Respons
       return await syncOneSheet(db, input)
     case 'clean_items':
       return json({ items: cleanAiItems(input.items) })
+    case 'forwarded_list':
+      return await forwardedList(db, input)
+    case 'assign_list':
+      return await assignList(db, input)
     default:
       throw new HttpError('invalido', 'Pedido interno desconocido.')
   }

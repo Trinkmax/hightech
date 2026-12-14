@@ -32,6 +32,7 @@ export const qk = {
   offers: (org: string) => ['org', org, 'offers'] as const,
   lists: (org: string) => ['org', org, 'price-lists'] as const,
   sources: (org: string) => ['org', org, 'sources'] as const,
+  looseLists: (org: string) => ['org', org, 'loose-lists'] as const,
   ledger: (org: string, supplier: string) => ['org', org, 'ledger', supplier] as const,
   orders: (org: string) => ['org', org, 'orders'] as const,
   sales: (org: string) => ['org', org, 'sales'] as const,
@@ -186,11 +187,14 @@ export function useConversations() {
   const { orgId } = useOrg()
   return useQuery({
     queryKey: qk.conversations(orgId),
-    queryFn: async () =>
-      unwrap(
+    queryFn: async () => {
+      const rows = unwrap(
         await supabase.from('conversations').select(CONVERSATION_SELECT).eq('org_id', orgId)
           .order('last_message_at', { ascending: false, nullsFirst: false }).limit(400),
-      ) as Conversation[],
+      ) as Conversation[]
+      // La charla vacía que deja una ficha que se unió a otra.
+      return rows.filter((c) => !c.contact?.merged_into)
+    },
   })
 }
 
@@ -253,6 +257,8 @@ export function useRealtimeBridge() {
         later('sales', [[...qk.sales(orgId)], [...qk.dashboard(orgId)], [...qk.accounts(orgId)], [...qk.suppliers(orgId)]]))
       .on('postgres_changes', { event: 'INSERT', schema: 'fonos', table: 'price_lists', filter }, () =>
         later('lists', [[...qk.offers(orgId)], [...qk.lists(orgId)], [...qk.suppliers(orgId)]]))
+      .on('postgres_changes', { event: '*', schema: 'fonos', table: 'loose_lists', filter }, () =>
+        later('loose', [[...qk.looseLists(orgId)]], 200))
       .on('postgres_changes', { event: 'INSERT', schema: 'fonos', table: 'fx_readings' }, () =>
         later('fx', [[...qk.fx(orgId)], [...qk.fxDaily(orgId)]], 800))
       .subscribe()

@@ -169,10 +169,11 @@ class FakeDb {
       last_message_dir: row.direction,
       last_message_type: row.type,
       last_message_status: row.status,
-      unread_count: inbound ? c.unread_count + 1 : 0,
+      unread_count: inbound ? c.unread_count + 1 : ['user', 'ai'].includes(row.sender) || (c.reads_lists && row.sender === 'automation') ? 0 : c.unread_count,
       last_inbound_at: inbound ? row.created_at : c.last_inbound_at,
       waiting_since:
-        inbound && c.kind === 'customer' ? c.waiting_since ?? row.created_at : !inbound && row.sender !== 'system' ? null : c.waiting_since,
+        // Un aviso automático no es una respuesta (igual que en la base).
+        inbound && c.kind === 'customer' ? c.waiting_since ?? row.created_at : !inbound && ['user', 'ai'].includes(row.sender) ? null : c.waiting_since,
       snoozed_until: inbound ? null : c.snoozed_until,
       status: inbound ? 'open' : c.status,
     })
@@ -240,10 +241,11 @@ const DEFAULTS: Record<string, Row> = {
   messages: { type: 'text', status: 'sent', sender: 'user', body: null, media_url: null, media_meta: null, error: null },
   conversations: {
     kind: 'customer', status: 'open', unread_count: 0, pinned: false, archived: false, muted: false, last_message_at: null,
+    reads_lists: false,
     last_message_preview: null, last_inbound_at: null, waiting_since: null, snoozed_until: null, intent: null, summary: null,
     supplier_id: null, title: null, ai_mode: null,
   },
-  contacts: { kind: 'customer', name: null, phone: null, wa_id: null, ig_id: null, ig_username: null, avatar_url: null, notes: null },
+  contacts: { kind: 'customer', name: null, phone: null, wa_id: null, wa_user_id: null, wa_username: null, merged_into: null, ig_id: null, ig_username: null, avatar_url: null, notes: null },
   stock_items: {
     kind: 'device', category: 'iphone', condition: 'new', qty: 1, ownership: 'consignment', status: 'available', cost_usd: 0,
     price_usd: 0, imei: null, battery_health: null, supplier_id: null, notes: null, sale_id: null, sold_at: null, reserved_for: null,
@@ -713,6 +715,16 @@ function rpc(db: FakeDb, name: string, a: Row): { data: any; error: any } {
       }
       const sent = t.messages.filter((m) => m.conversation_id === c.id && m.direction === 'outbound').at(-1)
       return ok(db.insert('follow_ups', { org_id: c.org_id, conversation_id: c.id, anchor_message_id: sent?.id ?? null, anchor_at: sent?.created_at ?? nowIso(), next_at: a.p_at ?? null })[0].id)
+    }
+    case 'add_member': {
+      // En el demo no hay cuentas de verdad: se suma cualquier mail que parezca uno.
+      const email = String(a.p_email ?? '').trim().toLowerCase()
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return fail('Revisá el mail: no parece válido')
+      if (t.memberships.some((m) => m.org_id === a.p_org && m.email === email)) return fail('Esa persona ya es parte del equipo')
+      const m = { org_id: a.p_org, user_id: uid(), role: a.p_role ?? 'seller', display_name: email.split('@')[0], email, created_at: nowIso() }
+      t.memberships.push(m)
+      db.emit('memberships', 'INSERT', m)
+      return ok({ user_id: m.user_id, role: m.role, display_name: m.display_name, email })
     }
     case 'secrets_status':
       return ok([])

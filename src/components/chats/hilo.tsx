@@ -6,8 +6,8 @@
 
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
-  ArrowDown, CaretLeft, Check, CurrencyDollar, DotsThree, File as FileIcon, Image as ImageIcon, Lightning, Microphone,
-  PaperPlaneRight, Paperclip, Plus, SidebarSimple, Sparkle, Tag as TagIcon, Truck, VideoCamera, X,
+  ArrowBendUpRight, ArrowDown, CaretLeft, Check, CurrencyDollar, DotsThree, File as FileIcon, Image as ImageIcon, Lightning, Microphone,
+  Paperclip, PaperPlaneRight, Plus, SidebarSimple, Sparkle, Tag as TagIcon, Truck, VideoCamera, X,
 } from '@phosphor-icons/react'
 import Link from 'next/link'
 import { toast } from 'sonner'
@@ -28,7 +28,7 @@ import { Pill } from '@/components/ui/controls'
 import { SearchField } from '@/components/ui/field'
 import { Sheet } from '@/components/ui/sheet'
 import { Attachment, isPlaceholderBody } from './media'
-import { nameOf, subtitleOf, Ticks } from './piezas'
+import { nameOf, Reenviado, subtitleOf, Ticks, WaText } from './piezas'
 import { SeguimientoChip } from './seguimiento'
 
 const VENTANA_MS = 24 * 3_600_000
@@ -63,10 +63,11 @@ const Bubble = memo(function Bubble({ m, tail, stuck, onRetry }: { m: Message; t
   return (
     <div className={cn('flex w-full min-w-0 flex-col', out ? 'items-end' : 'items-start')}>
       <div className={cn('wa-bubble', tail ? (out ? 'wa-bubble-out' : 'wa-bubble-in') : out ? 'wa-fill-out' : 'wa-fill-in', m.status === 'pending' && 'opacity-80')}>
+        <Reenviado meta={m.media_meta} />
         <Attachment m={m} />
         <div className="relative">
           <p className="whitespace-pre-wrap">
-            {shown}
+            <WaText text={shown} />
             <span className={cn('wa-spacer', out && 'wa-spacer-out', (m.sender === 'ai' || m.sender === 'automation') && 'pr-[34px]')} data-hora={h} aria-hidden />
           </p>
           {long && (
@@ -604,17 +605,34 @@ export function Thread({
             {conversation.kind === 'customer' && <MenuItem icon={<CurrencyDollar size={17} />} onSelect={onSell}>Venderle</MenuItem>}
             <MenuItem icon={<SidebarSimple size={17} />} onSelect={onToggleInfo}>{infoOpen ? 'Ocultar la ficha' : 'Ver la ficha'}</MenuItem>
             <MenuSeparator />
-            <MenuItem
-              icon={<Truck size={17} />}
-              onSelect={() => {
-                void patch(conversation.id, { kind: conversation.kind === 'supplier' ? 'customer' : 'supplier' })
-                toast(conversation.kind === 'supplier' ? 'Ya no es un chat de proveedor' : 'Marcado como proveedor', {
-                  description: conversation.kind === 'supplier' ? undefined : 'Vinculalo a un proveedor en Proveedores para leer sus listas.',
-                })
-              }}
-            >
-              {conversation.kind === 'supplier' ? 'Quitar de proveedores' : 'Es un proveedor'}
-            </MenuItem>
+            {!conversation.reads_lists && (
+              <MenuItem
+                icon={<Truck size={17} />}
+                onSelect={() => {
+                  void patch(conversation.id, { kind: conversation.kind === 'supplier' ? 'customer' : 'supplier' })
+                  toast(conversation.kind === 'supplier' ? 'Ya no es un chat de proveedor' : 'Marcado como proveedor', {
+                    description: conversation.kind === 'supplier' ? undefined : 'Vinculalo a un proveedor en Proveedores para leer sus listas.',
+                  })
+                }}
+              >
+                {conversation.kind === 'supplier' ? 'Quitar de proveedores' : 'Es un proveedor'}
+              </MenuItem>
+            )}
+            {conversation.platform === 'whatsapp' && (conversation.reads_lists || !conversation.supplier_id) && (
+              <MenuItem
+                icon={<ArrowBendUpRight size={17} />}
+                checked={conversation.reads_lists}
+                onSelect={() => {
+                  const on = !conversation.reads_lists
+                  void patch(conversation.id, { reads_lists: on, kind: on ? 'supplier' : 'customer', ...(on ? { waiting_since: null } : {}) })
+                  toast(on ? 'Las listas que reenvíes acá se leen solas' : 'Ya no se leen listas en este chat', {
+                    description: on ? 'Reconocemos de qué proveedor es cada una.' : undefined,
+                  })
+                }}
+              >
+                {conversation.reads_lists ? 'No leer más listas acá' : 'Acá reenvío listas'}
+              </MenuItem>
+            )}
             <MenuItem onSelect={() => { void patch(conversation.id, { archived: !conversation.archived }); onBack() }}>
               {conversation.archived ? 'Desarchivar' : 'Archivar'}
             </MenuItem>
