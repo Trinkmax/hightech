@@ -15,7 +15,7 @@ import { suggestReply, type DraftContext } from '@/lib/domain/quick-draft'
 import { callFunction, DEMO, errorMessage, readFunctionError, supabase } from '@/lib/supabase/client'
 import { firstName } from '@/lib/utils'
 import { useOffers, useStock } from './business'
-import { qk, unwrap, useConversations, useFxRate, usePlans, usePromos } from './core'
+import { fetchAll, qk, unwrap, useConversations, useFxRate, usePlans, usePromos } from './core'
 import { MEDIA_BUCKET, uploadAttachment, type OutgoingMedia } from './media'
 
 /** Los adjuntos que están saliendo (o fallaron): si hay que reintentar, el archivo sigue acá. */
@@ -362,4 +362,42 @@ export function useDrafts() {
 /** El nombre para saludar de una conversación de la lista. */
 export function pilaDe(c: Conversation): string | null {
   return firstName(c.contact?.name)
+}
+
+// ── Borrar a una persona ─────────────────────────────────────────────────────
+/**
+ * Cuando alguien lo pide (ver /privacidad): su ficha, sus charlas y sus archivos,
+ * para siempre. Las ventas quedan, porque el local las necesita. Sólo dueño y
+ * administradores (lo decide la base).
+ */
+export async function forgetContact(contactId: string): Promise<void> {
+  // Las fichas que se unieron a ésta son la misma persona.
+  const same = unwrap(await supabase.from('contacts').select('id').eq('merged_into', contactId)) as { id: string }[]
+  const ids = [contactId, ...same.map((c) => c.id)]
+  const chats = unwrap(await supabase.from('conversations').select('id').in('contact_id', ids)) as { id: string }[]
+
+  // Primero los archivos: sin la charla ya no se sabría cuáles eran.
+  const paths: string[] = []
+  for (const c of chats) {
+    const rows = await fetchAll<{ media_url: string | null }>((from, to) =>
+      supabase.from('messages').select('id, media_url').eq('conversation_id', c.id).not('media_url', 'is', null).order('id').range(from, to))
+    for (const m of rows) if (m.media_url?.startsWith(`${MEDIA_BUCKET}/`)) paths.push(m.media_url.slice(MEDIA_BUCKET.length + 1))
+  }
+  const bucket = supabase.storage.from(MEDIA_BUCKET)
+  for (let i = 0; i < paths.length; i += 100) {
+    const batch = paths.slice(i, i + 100)
+    const { data, error } = await bucket.remove(batch)
+    if (error) throw error
+    // Sin permiso, el depósito no da error: devuelve menos archivos. Si alguno
+    // sigue ahí no se borra la charla, que es lo único que dice de quién es.
+    const removed = new Set((data ?? []).map((f) => f.name))
+    const rest = batch.filter((p) => !removed.has(p))
+    if (rest.length === 0) continue
+    const { data: still } = await bucket.createSignedUrls(rest, 60)
+    if (still?.some((f) => !f.error && f.signedUrl)) throw new Error('No pudimos borrar los archivos de la charla. Probá de nuevo.')
+  }
+
+  // La ficha arrastra sus charlas, mensajes, etiquetas y seguimientos.
+  const gone = unwrap(await supabase.from('contacts').delete().in('id', ids).select('id')) as { id: string }[]
+  if (gone.length === 0) throw new Error('Sólo el dueño o un administrador puede borrar a una persona.')
 }

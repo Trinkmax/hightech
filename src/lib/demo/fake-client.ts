@@ -38,6 +38,23 @@ class FakeDb {
     setTimeout(() => this.listeners.get(table)?.forEach((l) => l({ eventType, new: row, old, table })), 30)
   }
 
+  /** Lo que la base arrastra sola al borrar una ficha: sus charlas y lo que cuelga de ellas. Las ventas quedan. */
+  dropContact(contactId: string) {
+    const t = this.t as unknown as Record<string, Row[]>
+    const chats = new Set(t.conversations.filter((c) => c.contact_id === contactId).map((c) => c.id))
+    const drop = (table: string, gone: (r: Row) => boolean) => {
+      const out = (t[table] ?? []).filter(gone)
+      t[table] = (t[table] ?? []).filter((r) => !gone(r))
+      for (const r of out) this.emit(table, 'DELETE', {}, r)
+    }
+    for (const table of ['messages', 'conversation_tags', 'ai_drafts', 'follow_ups']) drop(table, (r) => chats.has(r.conversation_id))
+    drop('conversations', (r) => chats.has(r.id))
+    for (const s of t.sales) {
+      if (s.contact_id === contactId) s.contact_id = null
+      if (chats.has(s.conversation_id)) s.conversation_id = null
+    }
+  }
+
   // ── Vistas ────────────────────────────────────────────────────────────────
   rows(table: string): Row[] {
     const t = this.t as unknown as Record<string, Row[]>
@@ -360,7 +377,10 @@ class Query implements PromiseLike<{ data: any; error: any }> {
     } else if (this.mode === 'delete') {
       rows = (t[this.table] ?? []).filter(match)
       t[this.table] = (t[this.table] ?? []).filter((r) => !match(r))
-      for (const r of rows) this.db.emit(this.table, 'DELETE', {}, r)
+      for (const r of rows) {
+        this.db.emit(this.table, 'DELETE', {}, r)
+        if (this.table === 'contacts') this.db.dropContact(r.id)
+      }
     } else {
       rows = this.db.rows(this.table).filter(match)
       for (const [c, asc, nullsFirst] of this.orders.slice().reverse()) {
@@ -801,6 +821,7 @@ export function createFakeClient() {
       from: () => ({
         createSignedUrl: async () => ({ data: null, error: { message: 'demo' } }),
         upload: async (path: string) => ({ data: { path }, error: null }),
+        remove: async (paths: string[]) => ({ data: paths.map((name) => ({ name })), error: null }),
       }),
     },
   }

@@ -11,7 +11,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { useOrg } from '@/lib/app/providers'
 import { useSales, useSuppliers } from '@/lib/data/business'
-import { useChatActions } from '@/lib/data/chats'
+import { forgetContact, useChatActions } from '@/lib/data/chats'
 import { qk, useTags } from '@/lib/data/core'
 import type { Conversation } from '@/lib/db/types'
 import { errorMessage, supabase } from '@/lib/supabase/client'
@@ -19,6 +19,7 @@ import { cn, dateTime, formatPhone, usd, waLink } from '@/lib/utils'
 import { Avatar } from '@/components/ui/bits'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/field'
+import { Confirm } from '@/components/ui/sheet'
 import { nameOf } from './piezas'
 import { SeguimientoPanel } from './seguimiento'
 
@@ -28,8 +29,8 @@ const INTENCION: Record<string, string> = {
 }
 
 /** Se monta con `key={conversation.id}`: el nombre y las notas arrancan con los de ese contacto. */
-export function Ficha({ conversation, onSell, className }: { conversation: Conversation; onSell: () => void; className?: string }) {
-  const { orgId } = useOrg()
+export function Ficha({ conversation, onSell, onGone, className }: { conversation: Conversation; onSell: () => void; /** Se borró a la persona: esta charla ya no existe. */ onGone: () => void; className?: string }) {
+  const { orgId, isAdmin } = useOrg()
   const qc = useQueryClient()
   const { data: tags = [] } = useTags()
   const { data: sales = [] } = useSales()
@@ -40,6 +41,8 @@ export function Ficha({ conversation, onSell, className }: { conversation: Conve
   const [editing, setEditing] = useState(false)
   const [draftName, setDraftName] = useState(contact?.name ?? '')
   const [notes, setNotes] = useState(contact?.notes ?? '')
+  const [forgetting, setForgetting] = useState(false)
+  const [busy, setBusy] = useState(false)
 
   const own = conversation.tags ?? []
   const purchases = useMemo(
@@ -54,6 +57,22 @@ export function Ficha({ conversation, onSell, className }: { conversation: Conve
     const { error } = await supabase.from('contacts').update(changes).eq('id', contact.id)
     if (error) return void toast.error(errorMessage(error))
     void qc.invalidateQueries({ queryKey: qk.conversations(orgId) })
+  }
+
+  async function forget() {
+    if (!contact || busy) return
+    setBusy(true)
+    try {
+      await forgetContact(contact.id)
+      setForgetting(false)
+      toast.success(`Borramos los datos de ${name}`)
+      onGone()
+      for (const key of [qk.conversations(orgId), qk.contacts(orgId), qk.pending(orgId), qk.followUps(orgId), qk.sales(orgId)]) void qc.invalidateQueries({ queryKey: key })
+    } catch (err) {
+      toast.error(errorMessage(err))
+    } finally {
+      setBusy(false)
+    }
   }
 
   return (
@@ -182,6 +201,22 @@ export function Ficha({ conversation, onSell, className }: { conversation: Conve
           className="!bg-wa-field"
         />
       </section>
+
+      {isAdmin && contact && conversation.kind === 'customer' && (
+        <button type="button" onClick={() => setForgetting(true)} className="pressable mt-4 flex h-11 items-center px-1 text-[14px] font-medium text-sys-red lg:h-8 lg:text-[13px]">
+          Borrar los datos de esta persona
+        </button>
+      )}
+      <Confirm
+        open={forgetting}
+        onOpenChange={setForgetting}
+        title={`¿Borrar los datos de ${name}?`}
+        message="Se borran para siempre su ficha, la charla entera y sus archivos. Si te compró, la venta queda en tu historial."
+        confirmLabel="Borrar"
+        destructive
+        loading={busy}
+        onConfirm={() => void forget()}
+      />
     </div>
   )
 }

@@ -164,7 +164,7 @@ export default function ChatsPage() {
           </div>
           {conversation && infoOpen && (
             <div className="h-full w-[320px] shrink-0 border-l border-wa-divider animate-fade">
-              <Ficha key={conversation.id} conversation={conversation} onSell={sell} />
+              <Ficha key={conversation.id} conversation={conversation} onSell={sell} onGone={close} />
             </div>
           )}
         </div>
@@ -199,7 +199,7 @@ export default function ChatsPage() {
           </AnimatePresence>
           {conversation && (
             <Sheet open={mobileInfo} onOpenChange={setMobileInfo} title="Ficha" tall flush>
-              <Ficha key={conversation.id} conversation={conversation} onSell={sell} className="!bg-transparent !pt-2" />
+              <Ficha key={conversation.id} conversation={conversation} onSell={sell} onGone={() => { setMobileInfo(false); close() }} className="!bg-transparent !pt-2 [--wa-field:var(--fill-3)]" />
             </Sheet>
           )}
         </>
