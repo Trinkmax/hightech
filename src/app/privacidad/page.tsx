@@ -14,6 +14,7 @@ export const metadata: Metadata = {
 
 const ACTUALIZADA = '14 de diciembre de 2026'
 const WHATSAPP = '+54 9 351 714-9402'
+const DOMICILIO = 'Ayacucho 341, Córdoba, Argentina'
 
 const SECCIONES: { id?: string; title: string; body: (string | string[])[] }[] = [
   {
@@ -81,7 +82,7 @@ export default function Privacidad() {
         <Wordmark className="h-5 text-ink-2" />
         <h1 className="t-large mt-6">Política de privacidad</h1>
         <p className="mt-3 text-[17px] leading-[25px] text-ink-2">
-          HighTech atiende a sus clientes con fonOS. Acá te contamos qué pasa con tus datos cuando nos escribís o nos comprás.
+          HighTech, con domicilio en {DOMICILIO}, atiende a sus clientes con fonOS. Acá te contamos qué pasa con tus datos cuando nos escribís o nos comprás.
         </p>
         <p className="mt-2 text-[14px] text-ink-3">Actualizada el {ACTUALIZADA}</p>
 

@@ -4,12 +4,17 @@
 // Los nombres son los que usa Meta en su panel, con la traducción al lado, para
 // que se pueda copiar y pegar sin adivinar cuál es cuál.
 
+import { useState } from 'react'
+import { CheckCircle, Warning, XCircle } from '@phosphor-icons/react'
 import { useNow } from '@/lib/app/now'
+import type { ChannelReport } from '@/lib/data/settings'
 import type { Channel, Platform } from '@/lib/db/types'
 import { timeAgo } from '@/lib/utils'
+import { Button } from '@/components/ui/button'
 import { Pill } from '@/components/ui/controls'
 import { Field, Input } from '@/components/ui/field'
-import { Note, SecretField } from './parts'
+import { useAction } from './forms'
+import { SecretField } from './parts'
 
 export interface ChannelDraft {
   id: string | null
@@ -42,43 +47,84 @@ export function StatusPill({ status }: { status: Channel['status'] }) {
 
 const noSpaces = (v: string) => v.replace(/\s/g, '')
 
+const CHECK_ICON = {
+  ok: [CheckCircle, 'text-sys-green'],
+  warn: [Warning, 'text-sys-orange'],
+  error: [XCircle, 'text-sys-red'],
+} as const
+
+/** Cómo está el canal, y un botón para probarlo contra Meta punto por punto. */
+function ChannelHealth({ channel, hasToken, onTest }: { channel: Channel; hasToken: boolean; onTest: () => Promise<ChannelReport> }) {
+  const now = useNow(60_000)
+  const testing = useAction()
+  const [report, setReport] = useState<ChannelReport | null>(null)
+
+  return (
+    <div className="rounded-[22px] bg-surface-2 px-4 py-3.5">
+      <div className="flex items-start gap-3">
+        <StatusPill status={channel.status} />
+        <p className="min-w-0 flex-1 text-[14px] leading-[19px] text-ink-2 lg:text-[13px] lg:leading-[18px]">
+          {channel.status === 'error'
+            ? (channel.last_error ?? 'Meta rechazó el último intento. Probá la conexión para ver qué falta.')
+            : channel.status === 'connected'
+              ? channel.last_event_at
+                ? `Funcionando: el último mensaje llegó ${timeAgo(channel.last_event_at, now)}.`
+                : 'Se termina de confirmar cuando llegue el primer mensaje.'
+              : 'Falta el token de acceso para empezar a recibir mensajes.'}
+        </p>
+      </div>
+      {report && (
+        <ul className="mt-3 space-y-2 border-t border-line pt-3" aria-live="polite">
+          {report.checks.map((c, i) => {
+            const [Icon, color] = CHECK_ICON[c.state]
+            return (
+              <li key={c.key + c.text} className="flex animate-rise gap-2 text-[14px] leading-[19px] lg:text-[13px] lg:leading-[18px]" style={{ animationDelay: `${i * 60}ms` }}>
+                <Icon size={18} weight="fill" className={`mt-px shrink-0 ${color}`} />
+                <span className="min-w-0 break-words">{c.text}</span>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      {hasToken && (
+        <Button
+          type="button"
+          variant="gray"
+          block
+          className="mt-3.5"
+          loading={testing.busy}
+          onClick={() => {
+            setReport(null)
+            void testing.run(async () => setReport(await onTest()))
+          }}
+        >
+          Probar conexión
+        </Button>
+      )}
+    </div>
+  )
+}
+
 export function CanalForm({
-  draft: d, patch, channel, autoFocus, onTokenRemoved,
+  draft: d, patch, channel, hasToken, autoFocus, onTest, onTokenRemoved,
 }: {
   draft: ChannelDraft
   patch: (p: Partial<ChannelDraft>) => void
   /** El canal ya guardado (para mostrar cómo está). */
   channel: Channel | null
+  hasToken: boolean
   autoFocus?: boolean
+  onTest: () => Promise<ChannelReport>
   /** Sin token el canal deja de estar conectado. */
   onTokenRemoved: () => unknown
 }) {
-  const now = useNow(60_000)
   const wa = d.platform === 'whatsapp'
   const needsId = !!d.token.trim() && !d.external_id.trim()
   const idError = needsId ? 'Hace falta para guardar el token.' : undefined
 
   return (
     <>
-      {channel && (
-        <div className="flex items-start gap-3 rounded-[22px] bg-surface-2 px-4 py-3.5">
-          <StatusPill status={channel.status} />
-          <p className="min-w-0 flex-1 text-[14px] leading-[19px] text-ink-2 lg:text-[13px] lg:leading-[18px]">
-            {channel.status === 'error'
-              ? 'Meta rechazó el último intento. Revisá el token y los identificadores.'
-              : channel.status === 'connected'
-                ? channel.last_event_at
-                  ? `Funcionando: el último mensaje llegó ${timeAgo(channel.last_event_at, now)}.`
-                  : 'Token guardado. Se termina de confirmar cuando llegue el primer mensaje.'
-                : 'Falta el token de acceso para empezar a recibir mensajes.'}
-          </p>
-        </div>
-      )}
-      {channel?.status === 'error' && channel.last_error && (
-        <Note tone="warn" title="Lo que dijo Meta">
-          <span className="break-words">{channel.last_error}</span>
-        </Note>
-      )}
+      {channel && <ChannelHealth channel={channel} hasToken={hasToken} onTest={onTest} />}
 
       <Field label="Nombre" hint="Para reconocerlo en fonOS.">
         <Input

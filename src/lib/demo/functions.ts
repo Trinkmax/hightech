@@ -154,5 +154,19 @@ export async function demoFunction(name: string, body: Record<string, any>, sign
     if (body.action === 'sheet') return json({ ok: false, items: 0, message: 'En el modo demo las planillas no se leen. Con tu cuenta se sincronizan solas cada 30 minutos.' })
     return json({ ok: true, scraped: 0, inserted: 0, skipped: true, last: null, sheets: { background: true } })
   }
+  if (name === 'fonos-connect') {
+    const channel = db.t.channels.find((c) => c.id === body.channel_id)
+    if (!channel) return json({ code: 'no_encontrada', message: 'No encontramos ese canal.' }, 404)
+    return json({
+      ok: true,
+      message: null,
+      checks: [
+        { key: 'numero', state: 'ok', text: `${channel.display_id ?? channel.name} · HighTech` },
+        { key: 'avisos', state: 'ok', text: 'Meta le avisa a fonOS de cada mensaje' },
+        { key: 'firma', state: 'ok', text: 'La clave secreta es la de tu app' },
+        { key: 'clave', state: 'ok', text: 'La clave no vence' },
+      ],
+    })
+  }
   return json({ code: 'no_disponible', message: 'En el modo demo esto no está disponible.' }, 404)
 }

@@ -12,27 +12,31 @@ import { cn } from '@/lib/utils'
 const STEPS: { title: string; text: string }[] = [
   {
     title: 'Creá tu app de Meta',
-    text: 'Entrá a developers.facebook.com con la cuenta que administra tu negocio y creá una app de tipo «Negocios».',
+    text: 'Entrá a developers.facebook.com con la cuenta que administra tu negocio, creá una app y elegí el caso de uso «Conectar con los clientes a través de WhatsApp».',
   },
   {
-    title: 'Sumale WhatsApp',
-    text: 'En la app, agregá el producto «WhatsApp» y elegí (o registrá) el número de tu local.',
+    title: 'Publicala',
+    text: 'En «Configuración de la aplicación → Información básica» cargá la dirección de tu política de privacidad y después tocá «Publicar». Sin publicar, Meta no entrega los mensajes de tus clientes.',
   },
   {
-    title: 'Copiá el identificador y el token',
-    text: 'En «WhatsApp → Configuración de la API» está el Phone number ID. Generá un token permanente desde un usuario del sistema y pegá los dos acá, en el canal de WhatsApp.',
+    title: 'Creá un usuario del sistema',
+    text: 'En la configuración del negocio, «Usuarios del sistema → Añadir». Asignale la app, la cuenta de WhatsApp y la cuenta de mensajes: son dos cuentas distintas, y las dos van con «Acceso total».',
+  },
+  {
+    title: 'Generá el token',
+    text: 'En ese usuario tocá «Generar identificador»: elegí tu app, caducidad «Nunca» y los permisos whatsapp_business_messaging y whatsapp_business_management.',
   },
   {
     title: 'Completá «App de Meta» acá en fonOS',
-    text: 'Copiá la «Clave secreta» de tu app (Configuración de la app → Básica) y guardala: con ella fonOS comprueba que los mensajes vienen de verdad de Meta. Generá también el token de verificación y copialo.',
+    text: 'Pegá la «Clave secreta» de tu app (está en «Información básica»). Generá también el token de verificación y copialo antes de guardar.',
   },
   {
     title: 'Configurá el webhook en Meta',
-    text: 'En «WhatsApp → Configuración», pegá la URL del webhook (está en «App de Meta») y el token de verificación que generaste. Tocá «Verificar y guardar».',
+    text: 'En tu app, «Casos de uso → WhatsApp → Configuración de producción», pegá la URL del webhook y ese token de verificación. Tocá «Verificar y guardar» y fijate que el campo «messages» figure suscrito.',
   },
   {
-    title: 'Suscribite a los mensajes',
-    text: 'En la lista de campos del webhook, activá «messages». Sin eso, Meta no avisa cuando te escriben.',
+    title: 'Cargá el canal y guardalo',
+    text: 'Agregá el WhatsApp acá, con el Phone number ID, el ID de la cuenta (WABA ID) y el token. Al guardar, fonOS lo prueba, activa los avisos de mensajes y te dice si falta algo.',
   },
 ]
 
@@ -56,7 +60,7 @@ export function MetaGuia() {
         <Question size={22} weight="fill" className="shrink-0 text-tint" />
         <span className="min-w-0 flex-1">
           <span className="block text-[17px] leading-[22px] font-medium lg:text-[14px] lg:leading-5">Cómo conectar</span>
-          <span className="block text-[14px] leading-[19px] text-ink-2 lg:text-[12.5px] lg:leading-[17px]">Seis pasos en el panel de Meta</span>
+          <span className="block text-[14px] leading-[19px] text-ink-2 lg:text-[12.5px] lg:leading-[17px]">Siete pasos, casi todos en Meta</span>
         </span>
         <CaretDown size={15} weight="bold" className={cn('shrink-0 text-ink-3 transition-transform duration-200 ease-[var(--ease-out)]', open && 'rotate-180')} />
       </button>

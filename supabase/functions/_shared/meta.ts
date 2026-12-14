@@ -129,6 +129,38 @@ function graphHost(channel: ChannelRef): string {
   return channel.platform === 'instagram' && !channel.waba_id ? 'https://graph.instagram.com' : 'https://graph.facebook.com'
 }
 
+export type GraphAnswer = { ok: true; data: Record<string, unknown> } | { ok: false; error: MetaError; /** En inglés, para el registro. */ message: string }
+
+/**
+ * Un pedido suelto a Graph con el token del canal: probar la clave, suscribir
+ * la cuenta. Los mensajes no van por acá (ver deliver). `path` sale de los
+ * identificadores del canal, que carga cada local: quien llama los valida antes.
+ */
+export async function graphCall(
+  channel: ChannelRef,
+  token: string,
+  method: 'GET' | 'POST',
+  path: string,
+  params: Record<string, string> = {},
+): Promise<GraphAnswer> {
+  const url = new URL(`${graphHost(channel)}/${version(channel)}/${path}`)
+  if (method === 'GET') for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v)
+  try {
+    const res = await fetch(url, {
+      method,
+      headers: { Authorization: `Bearer ${token}`, ...(method === 'POST' ? { 'Content-Type': 'application/json' } : {}) },
+      body: method === 'POST' ? JSON.stringify(params) : undefined,
+      signal: AbortSignal.timeout(12_000),
+    })
+    const data = (await res.json().catch(() => null)) as Record<string, unknown> | null
+    if (res.ok && data && !data.error) return { ok: true, data }
+    const message = (data?.error as { message?: unknown } | undefined)?.message
+    return { ok: false, error: readGraphError(data), message: typeof message === 'string' ? message.slice(0, 240) : `HTTP ${res.status}` }
+  } catch {
+    return { ok: false, error: { code: null, subcode: null, detail: null }, message: 'sin respuesta' }
+  }
+}
+
 export type SendResult =
   | { ok: true; externalId: string | null; /** El mensaje salió, pero el texto que iba aparte no. */ followUpError?: MetaError }
   | { ok: false; error: MetaError }
@@ -488,6 +520,14 @@ export async function deliver(db: Db, conv: ConversationRef, p: DeliverParams): 
         }
       }
       sent = await sendPayloads(channel!, token!, payloads)
+      // El número de prueba de Meta sólo le escribe a los celulares anotados en
+      // su panel, y a los argentinos los anota sin el 9 (54 351…) aunque el
+      // webhook los dé con el 9 (54 9 351…): se prueba de la otra forma. Con un
+      // número propio esa lista no existe y esto nunca pasa.
+      if (!sent.ok && sent.error.code === 131030 && !byUserId && /^549\d{10}$/.test(String(to))) {
+        for (const payload of payloads) payload.to = `54${String(to).slice(3)}`
+        sent = await sendPayloads(channel!, token!, payloads)
+      }
     }
   } catch (err) {
     // Pase lo que pase entre guardar y mandar, el mensaje no puede quedar colgado en «pending».

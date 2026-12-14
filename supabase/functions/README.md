@@ -8,6 +8,7 @@ con el mensaje en castellano: `invalido` 400 · `sin_sesion` 401 · `sin_permiso
 | `fonos-tick` | pg_cron y la app, sin sesión; «sincronizar planilla» pide la sesión de un miembro | Dólar de InfoDolar → `fx_readings`; le pide las planillas a `fonos-ingest` |
 | `fonos-meta-webhook` | Meta: firma `X-Hub-Signature-256` con el secreto de la organización | WhatsApp e Instagram: mensajes, estados, medios, ecos (lo contestado desde el teléfono), automatizaciones, IA, listas reenviadas |
 | `fonos-send` | la app: sesión de un miembro (el JWT se valida con `getClaims`) | Manda texto o adjuntos por el canal de la conversación y lo registra |
+| `fonos-connect` | la app: sesión del dueño o de un administrador | Prueba un canal contra Meta (clave, número, firma, vencimiento) y suscribe la cuenta a la app: sin eso Meta no avisa de ningún mensaje |
 | `fonos-ai` | la app (sesión de un miembro de `org_id`) y nuestras funciones (firma interna) | Claude: borrador (streaming), respuesta, clasificación, lectura de listas |
 | `fonos-ingest` | integraciones (clave `fonos_…`) y nuestras funciones (firma interna) | Listas de precios: reglas + IA, planillas, grupos, listas reenviadas. Es la única que carga el parser |
 | `fonos-followup` | pg_cron, sin sesión (la vuelta programada); la app con la sesión de un miembro (`draft`, `send`) | Seguimientos («toques»): cierra los que ya no van y, en modo auto, manda los que tocan |
@@ -43,6 +44,8 @@ privado `fonos-media`: lo que entra, en `<org_id>/<wa_id o ig_id>/<id del mensaj
 Cada organización usa su propia app de Meta. URL de devolución (WhatsApp e Instagram, campo `messages`):
 
     https://<proyecto>.supabase.co/functions/v1/fonos-meta-webhook/<org_id>
+
+**La cuenta tiene que estar suscrita a la app** (`POST /<WABA_ID>/subscribed_apps`; en el panel de Meta no hay un botón y todo figura en verde aunque falte). Lo hace `fonos-connect` al guardar el canal o con «Probar conexión». El usuario del sistema necesita «Acceso total» a la cuenta de WhatsApp **y** a la cuenta de mensajes: con acceso parcial, o a una sola, Meta responde 100/33.
 
 El canal tiene que existir en `fonos.channels` con `external_id` = `phone_number_id` (WhatsApp) o el id de la cuenta de Instagram. Un evento firmado por una organización que nombra el canal de otra se descarta. Con cada mensaje nuevo: lo guarda (`fonos.receive_message`) y recién ahí responde 200; después, en segundo plano, copia los medios al bucket (`media_url = 'fonos-media/<ruta>'`;
 si falla queda `media_meta.media_error`, con `media_id` en WhatsApp o la URL del CDN en Instagram), manda a leer las listas de los chats de proveedores y, en chats de clientes, corre automatizaciones `message_received` (`reply`, `tag`, `ai_reply`) y, con la IA activada, etiqueta y resume (y responde sólo en modo `auto`). Nunca le contesta sola a un proveedor.

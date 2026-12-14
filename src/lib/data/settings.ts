@@ -36,6 +36,14 @@ export function randomToken(bytes = 20): string {
   return Array.from(crypto.getRandomValues(new Uint8Array(bytes)), (x) => x.toString(16).padStart(2, '0')).join('')
 }
 
+/** Lo que encontró fonos-connect al probar un canal contra Meta. */
+export interface ChannelReport {
+  ok: boolean
+  /** El primer problema, si hay. */
+  message: string | null
+  checks: { key: string; state: 'ok' | 'warn' | 'error'; text: string }[]
+}
+
 // ── Lecturas ─────────────────────────────────────────────────────────────────
 export function useChannels() {
   const { orgId } = useOrg()
@@ -268,6 +276,20 @@ export function useSettingsActions() {
       await qc.invalidateQueries({ queryKey: qk.secrets(orgId) })
     }
 
+    /**
+     * Prueba un canal contra Meta y activa los avisos de mensajes nuevos (sin
+     * eso no llega ninguno). Cómo quedó lo guarda la función en el canal.
+     */
+    const connectChannel = async (id: string): Promise<ChannelReport> => {
+      try {
+        const res = await callFunction('fonos-connect', { channel_id: id })
+        if (!res.ok) throw new Error((await readFunctionError(res)).message)
+        return (await res.json()) as ChannelReport
+      } finally {
+        await qc.invalidateQueries({ queryKey: qk.channels(orgId) })
+      }
+    }
+
     /** Crea una clave de API. Devuelve la clave completa: es la ÚNICA vez que existe fuera de la base. */
     const createApiKey = async (name: string): Promise<string> => {
       const { data, error } = await supabase.rpc('create_api_key', { p_org: orgId, p_name: name })
@@ -306,6 +328,6 @@ export function useSettingsActions() {
       await qc.invalidateQueries({ queryKey: ['org', orgId] })
     }
 
-    return { renameOrg, setMemberRole, addMember, removeMember, saveSecret, createApiKey, refreshFx, clearOrgData }
+    return { renameOrg, setMemberRole, addMember, removeMember, saveSecret, connectChannel, createApiKey, refreshFx, clearOrgData }
   }, [orgId, qc, refresh, uid])
 }

@@ -52,7 +52,7 @@ export function CanalesSheet({ open, onOpenChange }: SectionProps) {
   const channels = useChannels()
   const secrets = useSecrets()
   const crud = useCrud<Channel>('channels', qk.channels)
-  const { saveSecret } = useSettingsActions()
+  const { saveSecret, connectChannel } = useSettingsActions()
   const desktop = useIsDesktop()
   const removing = useAction()
   const savingMeta = useAction()
@@ -88,16 +88,27 @@ export function CanalesSheet({ open, onOpenChange }: SectionProps) {
         throw err
       }
       const token = d.token.trim()
-      if (!token) return
-      try {
-        await saveSecret(`channel:${id}:token`, token)
-      } catch (err) {
-        // No se guardó: tampoco queda dando vueltas en pantalla.
-        rebase({ ...d, id, token: '' })
-        throw err
+      if (token) {
+        try {
+          await saveSecret(`channel:${id}:token`, token)
+        } catch (err) {
+          // No se guardó: tampoco queda dando vueltas en pantalla.
+          rebase({ ...d, id, token: '' })
+          throw err
+        }
+        await crud.update(id, { status: 'connected', last_error: null })
+      } else {
+        const before = list.find((c) => c.id === id)
+        const same = before && before.external_id === fields.external_id && before.waba_id === fields.waba_id && before.graph_version === fields.graph_version
+        if (same || !findSecret(secrets.data, `channel:${id}:token`)) return
       }
-      // Con token ya puede recibir; el primer mensaje que llegue lo confirma.
-      await crud.update(id, { status: 'connected', last_error: null })
+      // Cambió la clave o el número: se prueba contra Meta, que además es lo que
+      // activa los avisos de mensajes nuevos.
+      const report = await connectChannel(id)
+      if (!report.ok) {
+        rebase({ ...d, id, token: '' })
+        throw new Error(report.message ?? 'Meta no aceptó la conexión.')
+      }
     },
     saved: 'Canal guardado',
     what: 'el canal',
@@ -165,6 +176,8 @@ export function CanalesSheet({ open, onOpenChange }: SectionProps) {
                   draft={d}
                   patch={editor.patch}
                   channel={editing}
+                  hasToken={!!d.id && !!findSecret(secrets.data, `channel:${d.id}:token`)}
+                  onTest={() => connectChannel(d.id!)}
                   autoFocus={desktop && editor.isNew}
                   onTokenRemoved={() => (d.id ? crud.update(d.id, { status: 'disconnected' }) : undefined)}
                 />
