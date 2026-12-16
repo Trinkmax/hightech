@@ -8,7 +8,7 @@
 // prompt prohíbe inventar y, además, lo que vuelve se revisa (ver `unsupported`).
 // =============================================================================
 import type Anthropic from 'npm:@anthropic-ai/sdk@^1.20.0'
-import { chatModel, logUsage, textOf, withRefusalFallback } from './ai.ts'
+import { chatModel, closingMarksOnly, logUsage, textOf, withRefusalFallback } from './ai.ts'
 import { loadThread, nowText, type OrgRow } from './catalog.ts'
 import type { Db } from './clients.ts'
 import type { TouchGoal } from './followups.ts'
@@ -19,6 +19,7 @@ const TOUCH_RULES = `Atendés el WhatsApp y el Instagram de una casa de iPhone y
 Cómo escribir
 - Español rioplatense, tratando de «vos», como escribe alguien del local por chat y con el tono que se indica.
 - Como mucho dos oraciones y un emoji. Texto plano: sin markdown, sin comillas alrededor y sin firma.
+- Signos de pregunta y de exclamación sólo al final, como en el chat: «Pudiste verlo?». Nunca uses los de apertura (¿ ¡).
 - Si se sabe el nombre, podés saludar por el nombre. Si no, no inventes uno.
 - Hablá del producto concreto que se estuvo viendo en la conversación. Si no hay ninguno claro, no nombres ninguno.
 - No repitas un toque anterior: ni los que ya figuran en la conversación ni el que se indique como «ya propuesto». Cambiá el enfoque y las palabras.
@@ -29,7 +30,8 @@ Qué busca cada toque
 - goodbye: es el último. Despedirse con buena onda y sin presionar, dejando la puerta abierta.
 
 Lo que nunca podés hacer
-- Inventar o agregar precios, stock, descuentos, promociones, cuotas, regalos o plazos. Sólo podés mencionar datos que ya estén escritos en la conversación, y tal cual están.
+- Inventar o agregar precios, descuentos, promociones, cuotas, regalos o plazos. Sólo podés mencionar datos que ya estén escritos en la conversación, y tal cual están.
+- Hablar de stock o de disponibilidad: ni que hay, ni que no hay, ni que es a pedido.
 - Meter apuro: nada de «quedan pocos», «últimas unidades», «hasta hoy» ni «se termina».
 - Decir o insinuar que viste que leyó el mensaje (los tildes, el «visto»).
 - Prometer algo que el local no dijo.
@@ -151,7 +153,7 @@ export async function writeTouch(db: Db, client: Anthropic, org: OrgRow, req: To
   }
   if (raw.send === false) return { send: false, text: '', reason: clip(raw.reason, 120) || 'Parece que no hace falta insistir' }
 
-  const text = clip(raw.text, 700).replace(/^["«“]+|["»”]+$/g, '').trim()
+  const text = closingMarksOnly(clip(raw.text, 700).replace(/^["«“]+|["»”]+$/g, '')).trim()
   if (raw.send !== true || !text) throw new HttpError('error', 'La IA no devolvió el toque.', 502)
   if (unsupported(text, thread.text)) {
     console.warn('toque: la IA agregó un dato o un apuro que no está en la charla; se usa el texto por reglas', JSON.stringify({ org: org.id, conversation: req.conversationId }))

@@ -37,9 +37,9 @@ function draftFor(conversationId: string, adjust?: string | null): string | null
     promos: t.promotions.filter((p) => p.is_active).map((p) => p.description ?? p.name),
   })
   if (adjust === 'mas_corta') text = text.split(/(?<=[.?!])\s+/).slice(0, 2).join(' ')
-  if (adjust === 'mas_calida') text = text.replace(/^¡Hola/, '¡Hola, cómo va').replace(/\.$/, ' 🙌')
-  if (adjust === 'cerrar') text = `${text.replace(/¿[^?]*\?$/, '').trim()} Si querés te lo reservo ahora y lo pasás a buscar hoy.`
-  if (adjust === 'otra') text = text.replace('¿Te lo reservo?', '¿Querés pasar a verlo?').replace('Gracias por escribirnos. ', '')
+  if (adjust === 'mas_calida') text = text.replace(/^Hola/, 'Hola, cómo va').replace(/\.$/, ' 🙌')
+  if (adjust === 'cerrar') text = `${text.replace(/[^.!?]*\?$/, '').trim()} Si querés, coordinamos un turno para hoy.`
+  if (adjust === 'otra') text = text.replace('Si querés, coordinamos un turno para que lo pases a buscar.', 'Querés que coordinemos un turno para que pases a verlo?').replace('Gracias por escribirnos. ', '')
   return text
 }
 

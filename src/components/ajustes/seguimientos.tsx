@@ -220,7 +220,7 @@ export function useFollowUpPanes({ start, onOpenChange }: { start: boolean; onOp
                   aria-label="Tu mensaje"
                   value={d.text}
                   onChange={(e) => editor.patch({ text: e.target.value })}
-                  placeholder="Hola {nombre}, ¿te guardo el {producto} para esta semana?"
+                  placeholder="Hola {nombre}, pudiste ver lo del {producto}?"
                   autoFocus={desktop && !d.text}
                 />
               </Labeled>
@@ -271,7 +271,7 @@ export function useFollowUpPanes({ start, onOpenChange }: { start: boolean; onOp
                   error={unknownVars(d.body) ? 'Sólo podemos completar {{1}} (el nombre) y {{2}} (el producto).' : undefined}
                   hint="Copialo igual que en el administrador de WhatsApp. {{1}} es el nombre y {{2}} el producto."
                 >
-                  <Textarea rows={3} maxLength={1024} value={d.body} onChange={(e) => editor.patch({ body: e.target.value })} placeholder="Hola {{1}}, ¿seguís buscando {{2}}?" />
+                  <Textarea rows={3} maxLength={1024} value={d.body} onChange={(e) => editor.patch({ body: e.target.value })} placeholder="Hola {{1}}, seguís buscando {{2}}?" />
                 </Field>
                 {d.body.trim() && !unknownVars(d.body) && (
                   <Chat className="flex justify-end px-3.5 py-4">
@@ -338,7 +338,7 @@ export function useFollowUpPanes({ start, onOpenChange }: { start: boolean; onOp
               <Chat>
                 <ol className="flex flex-col items-end gap-2 px-3.5 pt-4 pb-3.5">
                   <li className="flex w-full flex-col items-end">
-                    <Bubble muted>¡Hola Sofía! El iPhone 17 Pro de 256 GB está USD 1.310. ¿Lo buscás en algún color?</Bubble>
+                    <Bubble muted>Hola Sofía! El iPhone 17 Pro de 256 GB está USD 1.310. Lo buscás en algún color?</Bubble>
                   </li>
                   {cfg.steps.map((step, i) => (
                     <li key={i} className="flex w-full flex-col items-end gap-2">

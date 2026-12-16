@@ -124,9 +124,18 @@ function version(channel: ChannelRef): string {
   return /^v\d{1,2}\.\d$/.test(v) ? v : DEFAULT_GRAPH_VERSION
 }
 
-/** Instagram con «Instagram Login» va por graph.instagram.com; con Página de Facebook, por graph.facebook.com. */
-function graphHost(channel: ChannelRef): string {
-  return channel.platform === 'instagram' && !channel.waba_id ? 'https://graph.instagram.com' : 'https://graph.facebook.com'
+/** Las claves de «Instagram Login» empiezan con «IG»; las de Facebook (usuario del sistema, Página), con «EAA». */
+export const isInstagramToken = (token: string): boolean => /^IG/.test(token.trim())
+
+/**
+ * A qué servidor de Meta se le habla. Instagram tiene tres formas de conectarse:
+ *  · clave de «Instagram Login» (sin Página): graph.instagram.com.
+ *  · clave de un usuario del sistema del negocio (el «inicio de sesión unificado»): graph.facebook.com, con el ID de la cuenta de Instagram.
+ *  · clave de la Página de Facebook (`waba_id` es la Página): graph.facebook.com.
+ * Lo decide la clave y no un dato del canal: así ninguna pantalla puede dejarlo apuntando al lado equivocado.
+ */
+function graphHost(channel: ChannelRef, token: string): string {
+  return channel.platform === 'instagram' && !channel.waba_id && isInstagramToken(token) ? 'https://graph.instagram.com' : 'https://graph.facebook.com'
 }
 
 export type GraphAnswer = { ok: true; data: Record<string, unknown> } | { ok: false; error: MetaError; /** En inglés, para el registro. */ message: string }
@@ -143,7 +152,7 @@ export async function graphCall(
   path: string,
   params: Record<string, string> = {},
 ): Promise<GraphAnswer> {
-  const url = new URL(`${graphHost(channel)}/${version(channel)}/${path}`)
+  const url = new URL(`${graphHost(channel, token)}/${version(channel)}/${path}`)
   if (method === 'GET') for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v)
   try {
     const res = await fetch(url, {
@@ -167,7 +176,7 @@ export type SendResult =
 
 async function postMessage(channel: ChannelRef, token: string, payload: Record<string, unknown>): Promise<SendResult> {
   const sender = channel.platform === 'whatsapp' ? (channel.external_id ?? '') : (channel.waba_id ?? channel.external_id ?? '')
-  const url = `${graphHost(channel)}/${version(channel)}/${encodeURIComponent(sender)}/messages`
+  const url = `${graphHost(channel, token)}/${version(channel)}/${encodeURIComponent(sender)}/messages`
   let res: Response
   try {
     res = await fetch(url, {
@@ -258,7 +267,7 @@ export async function fetchInstagramProfile(
   userId: string,
 ): Promise<{ name: string | null; username: string | null } | null> {
   try {
-    const url = `${graphHost(channel)}/${version(channel)}/${encodeURIComponent(userId)}?fields=name,username`
+    const url = `${graphHost(channel, token)}/${version(channel)}/${encodeURIComponent(userId)}?fields=name,username`
     const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(2500) })
     if (!res.ok) return null
     const data = (await res.json()) as { name?: unknown; username?: unknown }

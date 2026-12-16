@@ -8,6 +8,10 @@
 // cuotas se calculan ACÁ, con pricing.ts: el modelo copia importes, no hace
 // cuentas. Nunca salen nombres de proveedores ni costos.
 //
+// Va TODO en una sola lista, sin decir qué está en el local ni cuántas unidades
+// hay: los locales casi no tienen stock (los proveedores lo tienen en el momento
+// y se da turno), y con el cliente no se habla de stock.
+//
 // Todo se ordena de forma determinística y sin fechas ni ids al azar: estos
 // bloques van al principio del prompt y Anthropic los cachea por prefijo
 // (un byte distinto = se paga de nuevo todo lo que sigue).
@@ -150,7 +154,6 @@ interface StockRow {
   title: string | null
   condition: string | null
   price_usd: unknown
-  qty: unknown
   battery_health: unknown
 }
 
@@ -194,7 +197,7 @@ export async function buildSalesContext(db: Db, org: OrgRow): Promise<SalesConte
     db.from('payment_plans').select('id, name, installments, surcharge_pct, sort').eq('org_id', org.id).eq('is_active', true),
     fetchAll<StockRow>(
       (from, to) =>
-        db.from('stock_items').select('category, title, condition, price_usd, qty, battery_health')
+        db.from('stock_items').select('category, title, condition, price_usd, battery_health')
           .eq('org_id', org.id).eq('status', 'available').gt('qty', 0).order('id').range(from, to),
       'stock_items',
       3000,
@@ -298,8 +301,8 @@ function generationOf(label: string): number {
 function pricesBlock(stock: StockRow[], offers: OfferRow[], plans: PlanRow[], fx: number | null, pricing: PricingSettings): string {
   const entries: Entry[] = []
 
-  // (a) En stock: se agrupa por título, estado y precio, tal como está cargado.
-  const groups = new Map<string, { category: string; title: string; condition: Condition; price: number; units: number; batteries: number[] }>()
+  // (a) Lo cargado en stock: se agrupa por título, estado y precio. Sin unidades.
+  const groups = new Map<string, { category: string; title: string; condition: Condition; price: number; batteries: number[] }>()
   for (const row of stock) {
     const title = oneLine(row.title, 120)
     if (!title) continue
@@ -307,20 +310,18 @@ function pricesBlock(stock: StockRow[], offers: OfferRow[], plans: PlanRow[], fx
     const condition = asCondition(row.condition)
     const price = num(row.price_usd) ?? 0
     const key = [category, title, condition, price].join('|')
-    const g = groups.get(key) ?? { category, title, condition, price, units: 0, batteries: [] }
-    g.units += Math.max(1, Math.round(num(row.qty) ?? 1))
+    const g = groups.get(key) ?? { category, title, condition, price, batteries: [] }
     const battery = num(row.battery_health)
     if (battery !== null && condition !== 'new') g.batteries.push(battery)
     groups.set(key, g)
   }
   for (const g of groups.values()) {
-    const units = g.units === 1 ? '1 unidad' : `${g.units} unidades`
     entries.push({
       inStock: true,
       rank: categoryRank(g.category),
       generation: generationOf(g.title),
       key: naturalKey(`${g.title}|${g.condition}|${String(g.price).padStart(12, '0')}`),
-      line: `- ${g.title} · ${CONDITION_LABEL[g.condition]}${batteryText(g.batteries)} · ${priceText(g.price, fx, plans)} · ${units}`,
+      line: `- ${g.title} · ${CONDITION_LABEL[g.condition]}${batteryText(g.batteries)} · ${priceText(g.price, fx, plans)}`,
     })
   }
 
@@ -391,16 +392,11 @@ function pricesBlock(stock: StockRow[], offers: OfferRow[], plans: PlanRow[], fx
   )
   lines.push('', 'LISTA DE PRECIOS AL PÚBLICO')
   if (!shown.length) {
-    lines.push('Todavía no hay productos cargados. Si preguntan por precios o stock, decí que lo confirmás.')
+    lines.push('Todavía no hay productos cargados. Si preguntan por precios, decí que lo confirmás.')
     return lines.join('\n')
   }
   lines.push('Cada renglón: producto · estado · precio de contado en dólares · lo mismo en pesos · con tarjeta (importe final en pesos).')
-  const inStock = shown.filter((e) => e.inStock)
-  const onOrder = shown.filter((e) => !e.inStock)
-  lines.push('', 'EN STOCK (está en el local, entrega inmediata)')
-  lines.push(...(inStock.length ? inStock.map((e) => e.line) : ['(nada cargado en stock)']))
-  lines.push('', 'A PEDIDO (no está en el local: se encarga)')
-  lines.push(...(onOrder.length ? onOrder.map((e) => e.line) : ['(nada a pedido)']))
+  lines.push(...shown.map((e) => e.line))
   if (left > 0) {
     lines.push('', `(Hay ${left} productos más que no entraron en esta lista. Si preguntan por algo que no figura, decí que lo confirmás.)`)
   }

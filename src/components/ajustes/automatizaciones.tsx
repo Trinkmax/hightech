@@ -248,7 +248,7 @@ export function AutomatizacionesSheet({ open, onOpenChange, start }: SectionProp
                       onChange={(e) => editor.patch({ body: e.target.value })}
                       rows={4}
                       maxLength={1000}
-                      placeholder="¡Hola! 👋 Ahora estamos cerrados, pero mañana a las 10 te respondemos."
+                      placeholder="Hola! 👋 Ahora estamos cerrados, pero mañana a las 10 te respondemos."
                     />
                   </Field>
                 )}

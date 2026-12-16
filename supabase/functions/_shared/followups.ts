@@ -339,27 +339,27 @@ export function touchText(i: TouchTextInput): string {
   const w = p ? withArticle(p) : null
   const of = w ? ` ${w.of}` : ''
   const the = w?.the ?? null
-  const hi = n ? `¡Hola ${n}!` : '¡Hola!'
+  const hi = n ? `Hola ${n}!` : 'Hola!'
 
   if (i.goal === 'own' && i.text?.trim()) {
     return fillProduct(i.text.replace(/\s*\{nombre\}/gi, (m) => (n ? m.replace(/\{nombre\}/i, n) : '')), p).trim()
   }
   if (i.goal === 'doubts') {
     return pick([
-      `${hi} ¿Te quedó alguna duda${the ? ` con ${the}` : ''}? Si querés, vemos juntos la forma de pago que más te sirva.`,
-      `${hi} ¿Cómo venís${the ? ` con ${the}` : ' con lo que estuvimos viendo'}? Si te falta algún dato para decidir, decime y te lo paso.`,
+      `${hi} Te quedó alguna duda${the ? ` con ${the}` : ''}? Si querés, vemos juntos la forma de pago que más te sirva.`,
+      `${hi} Cómo venís${the ? ` con ${the}` : ' con lo que estuvimos viendo'}? Si te falta algún dato para decidir, decime y te lo paso.`,
     ], i.seed)
   }
   if (i.goal === 'goodbye') {
     return pick([
-      `${hi} No te quiero molestar: te dejo la info por acá y cuando quieras la retomamos. ¡Gracias por escribirnos!`,
+      `${hi} No te quiero molestar: te dejo la info por acá y cuando quieras la retomamos. Gracias por escribirnos!`,
       `${hi} Te escribo por última vez para no molestarte. Si más adelante te ${the?.startsWith('los ') ? 'interesan' : 'interesa'}${the ? ` ${the}` : ''}, avisame y lo vemos.`,
     ], i.seed)
   }
   return pick([
-    `${hi} ¿Pudiste ver lo que te pasé${of}? Cualquier duda te la respondo por acá.`,
-    `${hi} ¿Llegaste a ver lo que te mandé${of}? Si te quedó alguna duda, decime.`,
-    `${hi} ¿Pudiste mirar lo que te pasé${of}? Estoy por acá por lo que necesites.`,
+    `${hi} Pudiste ver lo que te pasé${of}? Cualquier duda te la respondo por acá.`,
+    `${hi} Llegaste a ver lo que te mandé${of}? Si te quedó alguna duda, decime.`,
+    `${hi} Pudiste mirar lo que te pasé${of}? Estoy por acá por lo que necesites.`,
   ], i.seed)
 }
 

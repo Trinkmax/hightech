@@ -2,7 +2,7 @@
 // El borrador rápido: una respuesta sugerida SIN inteligencia artificial.
 //
 // Sale de reglas simples sobre lo último que escribió el cliente y el catálogo
-// del día (precios, stock, cuotas, datos del local). Se usa cuando la
+// del día (precios, cuotas, datos del local). Se usa cuando la
 // organización todavía no cargó su clave de IA y en el modo demo: la tarjeta
 // de «Por responder» nunca queda vacía. Con la clave cargada, el borrador lo
 // escribe Claude (Edge Function fonos-ai) con mucho más contexto.
@@ -35,13 +35,14 @@ function priceLine(e: CatalogEntry, fx: number): string {
   return `El ${e.label}${cond} está USD ${miles(e.priceUsd)}${ars}`
 }
 
-function availability(e: CatalogEntry): string {
-  if (e.inStock > 0) {
-    const colors = e.stockColors.length ? ` en ${listar(e.stockColors)}` : ''
-    return `Lo tenemos${colors} para retirar hoy.`
-  }
-  const colors = e.offerColors.length ? ` en ${listar(e.offerColors.slice(0, 4))}` : ''
-  return `Lo conseguimos${colors} de un día para el otro.`
+/**
+ * El paso que sigue, sin hablar de stock: los locales casi no tienen (los
+ * proveedores lo tienen en el momento), así que no se dice si está o no: se
+ * ofrece un turno. Los colores sí, que son del producto.
+ */
+function nextStep(e: CatalogEntry): string {
+  const colors = [...new Set([...e.stockColors, ...e.offerColors].map((c) => c.toLowerCase()))].slice(0, 4)
+  return `${colors.length ? `Viene en ${listar(colors)}. ` : ''}Si querés, coordinamos un turno para que lo pases a buscar.`
 }
 
 function listar(xs: string[]): string {
@@ -63,7 +64,8 @@ function cuotas(e: CatalogEntry, fx: number, plans: PaymentPlan[]): string | nul
 /** Escribe una respuesta corta, lista para mandar (o para editar). */
 export function suggestReply(ctx: DraftContext): string {
   const text = fold(ctx.waiting.join(' \n '))
-  const hola = ctx.alreadyTalking ? '' : ctx.firstName ? `¡Hola ${ctx.firstName}! ` : '¡Hola! '
+  // Como se escribe en el chat: sólo los signos de cierre.
+  const hola = ctx.alreadyTalking ? '' : ctx.firstName ? `Hola ${ctx.firstName}! ` : 'Hola! '
   const b = ctx.business
 
   // 1) Un problema con algo que compró: primero la persona.
@@ -78,8 +80,8 @@ export function suggestReply(ctx: DraftContext): string {
     const quiere = found[0]
     const tieneDatos = /\b\d{2,3}\s*%/.test(text) && /\b(64|128|256|512)\b/.test(text)
     const pide = tieneDatos
-      ? '¿Tiene algún detalle estético o de pantalla? Con eso te paso cuánto te lo tomamos.'
-      : '¿Me pasás modelo, capacidad, porcentaje de batería y si tiene algún detalle? Con eso te paso cuánto te lo tomamos.'
+      ? 'Tiene algún detalle estético o de pantalla? Con eso te paso cuánto te lo tomamos.'
+      : 'Me pasás modelo, capacidad, porcentaje de batería y si tiene algún detalle? Con eso te paso cuánto te lo tomamos.'
     return `${hola}Sí, tomamos tu equipo en parte de pago. ${quiere ? `${priceLine(quiere, ctx.fxRate)}. ` : ''}${pide}`
   }
 
@@ -92,40 +94,41 @@ export function suggestReply(ctx: DraftContext): string {
       .slice(0, 3)
     if (opciones.length > 0) {
       const lista = opciones.map((e) => `${e.label}${e.battery ? ` (${e.battery}% de batería)` : ''} a USD ${miles(e.priceUsd)}`).join(', ')
-      return `${hola}Sí${tope ? `, hasta USD ${miles(tope)}` : ''} tenemos: ${lista}. ¿Querés que te mande fotos de alguno?`
+      return `${hola}${tope ? `Hasta USD ${miles(tope)} te puedo ofrecer` : 'Te puedo ofrecer'} ${lista}. Querés que te pase más info de alguno?`
     }
   }
 
-  // 4) Preguntó por un modelo: precio, disponibilidad y, si pidió, cuotas.
+  // 4) Preguntó por un modelo: precio, el turno y, si pidió, cuotas.
   if (found.length > 0) {
     const e = found[0]
     const mismoModelo = found.filter((x) => x.model === e.model && x.condition === e.condition)
     const pideCuotas = /\b(cuota|cuotas|tarjeta|financ)/.test(text)
     const pideDescuento = /\b(descuento|efectivo|contado|rebaja|mejor precio)/.test(text)
     const partes: string[] = []
-    if (mismoModelo.length > 1 && !/\b(64|128|256|512|1\s*tb)\b/.test(text)) {
-      partes.push(`${hola}El ${e.model} lo tenemos en ${mismoModelo.slice(0, 3).map((x) => `${x.storage} a USD ${miles(x.priceUsd)}`).join(' y ')}.`)
-      partes.push('¿Cuál te sirve más?')
+    const elegir = mismoModelo.length > 1 && !/\b(64|128|256|512|1\s*tb)\b/.test(text)
+    if (elegir) {
+      partes.push(`${hola}El ${e.model} está en ${mismoModelo.slice(0, 3).map((x) => `${x.storage} a USD ${miles(x.priceUsd)}`).join(' y ')}.`)
+      partes.push('Cuál te sirve más?')
     } else {
       partes.push(`${hola}${priceLine(e, ctx.fxRate)}.`)
-      partes.push(availability(e))
     }
     if (pideCuotas) {
       const c = cuotas(e, ctx.fxRate, ctx.plans)
       if (c) partes.push(c)
     }
     if (pideDescuento && ctx.promos[0]) partes.push(`${ctx.promos[0]}.`)
-    if (!pideCuotas && !pideDescuento && mismoModelo.length <= 1) partes.push('¿Te lo reservo?')
+    // Lo último, el paso que sigue (si no le estamos preguntando cuál quiere).
+    if (!elegir) partes.push(nextStep(e))
     return partes.join(' ')
   }
 
   // 5) Descuento o forma de pago, sin modelo.
   if (/\b(descuento|efectivo|contado)/.test(text) && ctx.promos[0]) {
-    return `${hola}Sí: ${ctx.promos[0].charAt(0).toLowerCase()}${ctx.promos[0].slice(1)}. ¿Lo pasás a buscar hoy?`
+    return `${hola}Sí: ${ctx.promos[0].charAt(0).toLowerCase()}${ctx.promos[0].slice(1)}. Querés que coordinemos un turno?`
   }
   if (/\b(cuota|cuotas|tarjeta|financ|forma de pago|formas de pago|como pago)/.test(text)) {
     const planes = ctx.plans.filter((p) => p.installments > 1).map((p) => `${p.installments}`).join(', ')
-    return `${hola}${b.payment ?? 'Podés pagar en efectivo, transferencia o tarjeta.'}${planes ? ` Con tarjeta tenemos ${planes} cuotas.` : ''} ¿Qué modelo estás mirando?`
+    return `${hola}${b.payment ?? 'Podés pagar en efectivo, transferencia o tarjeta.'}${planes ? ` Con tarjeta tenemos ${planes} cuotas.` : ''} Qué modelo estás mirando?`
   }
 
   // 6) Datos del local.
@@ -133,11 +136,11 @@ export function suggestReply(ctx: DraftContext): string {
     return `${hola}Estamos en ${b.address}.${b.hours ? ` ${b.hours}.` : ''} 📍`
   }
   if (/\b(horario|abren|cierran|abierto|atienden)/.test(text) && b.hours) return `${hola}${b.hours}.`
-  if (/\b(envio|envios|envian|mandan|correo|interior)/.test(text) && b.shipping) return `${hola}${b.shipping} ¿A dónde sería?`
+  if (/\b(envio|envios|envian|mandan|correo|interior)/.test(text) && b.shipping) return `${hola}${b.shipping} A dónde sería?`
   if (/\bgarantia/.test(text) && b.warranty) return `${hola}${b.warranty}`
 
   // 7) Sin pista: que cuente qué busca.
-  return `${hola}Gracias por escribirnos. ¿Qué modelo estás buscando? Te paso precio y disponibilidad al toque.`
+  return `${hola}Gracias por escribirnos. Qué modelo estás buscando? Te paso el precio al toque.`
 }
 
 /** Las etiquetas (por slug) que le corresponden a una charla, por palabras clave. */

@@ -165,7 +165,11 @@ test('el texto por reglas suena bien con y sin datos', () => {
       assert.ok(t.length < 190, t)
     }
   }
-  assert.match(touchText({ goal: 'seen', firstName: 'Sofía', product: 'iPhone 16 Pro', seed: 'x' }), /^¡Hola Sofía! ¿.*del iPhone 16 Pro\?/)
+  assert.match(touchText({ goal: 'seen', firstName: 'Sofía', product: 'iPhone 16 Pro', seed: 'x' }), /^Hola Sofía! \S.*del iPhone 16 Pro\?/)
+  // Como se escribe en el chat: sólo los signos de cierre.
+  for (const goal of ['seen', 'doubts', 'goodbye'] as const) {
+    for (const seed of ['a', 'b', 'c', 'd']) assert.doesNotMatch(touchText({ goal, firstName: 'Sofía', product: 'iPhone 16 Pro', seed }), /[¡¿]/)
+  }
   assert.equal(touchText({ goal: 'own', text: 'Hola {nombre}, ¿seguimos con {producto}?', firstName: null, product: null, seed: 'x' }), 'Hola, ¿seguimos con lo que consultaste?')
   assert.equal(touchText({ goal: 'own', text: 'Hola {nombre}, ¿seguimos con {producto}?', firstName: 'Leo', product: 'iPhone 15', seed: 'x' }), 'Hola Leo, ¿seguimos con el iPhone 15?')
 })

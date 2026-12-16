@@ -21,11 +21,16 @@
 // registrarlo, y Meta deja traer una vez su agenda y sus chats de seis meses, en
 // las 24 horas de conectarlo: se piden acá, la primera vez que todo da bien. Los
 // recibe el webhook (fonos-meta-webhook/past.ts).
+//
+// POST /fonos-connect/historial, sin sesión: lo llama el reloj de la base. Vuelve
+// a pedir los chats que Meta rechazó (a veces tarda en reconocer el número recién
+// conectado; un rechazo no gasta la única oportunidad). No recibe ni devuelve
+// datos, y la base limita cada cuánto se insiste (claim_phone_history).
 // =============================================================================
 import { type Db, getSecret, requireMember, requireUser, serviceClient } from '../_shared/clients.ts'
 import { preflight } from '../_shared/cors.ts'
 import { errText, fail, hmacSha256Hex, HttpError, installRejectionGuard, isUuid, json, readJson, text } from '../_shared/http.ts'
-import { type ChannelRef, type GraphAnswer, graphCall } from '../_shared/meta.ts'
+import { type ChannelRef, type GraphAnswer, graphCall, isInstagramToken } from '../_shared/meta.ts'
 
 installRejectionGuard()
 
@@ -44,13 +49,10 @@ interface Report {
     external_id?: string
     waba_id?: string
     on_phone?: boolean
-    history_status?: string
-    history_progress?: number
-    history_at?: string
   }
 }
 
-type Channel = ChannelRef & { org_id: string; history_status: string | null; history_progress: number }
+type Channel = ChannelRef & { org_id: string; history_status: string | null; history_progress: number; on_phone?: boolean; phone_since?: string | null }
 
 interface Context {
   db: Db
@@ -64,6 +66,9 @@ interface Context {
 const META_ID = /^\d{5,30}$/
 const NO_ANSWER = 'Meta no respondió. Probá de nuevo en un minuto.'
 const EVENTS = 'messages,message_reactions'
+
+// Lo que da Meta para pedir los chats, desde que se conecta el número.
+const HISTORY_WINDOW_MS = 24 * 60 * 60 * 1000
 
 type Failure = Extract<GraphAnswer, { ok: false }>
 
@@ -158,15 +163,9 @@ function registerProblem(code: number | null): string {
   }
 }
 
-/** Los chats y la agenda del celular. Se piden una sola vez; después sólo se cuenta cómo va. */
-async function phoneHistory(ctx: Context, number: string, patch: Report['patch']): Promise<Check> {
-  const { channel, token } = ctx
-  if (channel.history_status === 'declined') {
-    return { key: 'historial', state: 'ok', text: 'Los chats anteriores quedan sólo en el celular: así se eligió al conectarlo' }
-  }
-  if (channel.history_status === 'done') return { key: 'historial', state: 'ok', text: 'Los chats del celular ya están en fonOS' }
-  if (channel.history_status === 'running') return { key: 'historial', state: 'ok', text: `Trayendo los chats del celular: ${channel.history_progress} %` }
-
+/** Pide la agenda y los chats del celular. `true` si Meta aceptó mandar los chats. */
+async function askHistory(ctx: Context, number: string): Promise<boolean> {
+  const { db, channel, token, orgId } = ctx
   const ask = (sync_type: string) => graphCall(channel, token, 'POST', `${number}/smb_app_data`, { messaging_product: 'whatsapp', sync_type })
   // Primero la agenda: así los chats ya entran con el nombre que les puso el local.
   const names = await ask('smb_app_state_sync')
@@ -174,10 +173,45 @@ async function phoneHistory(ctx: Context, number: string, patch: Report['patch']
   const chats = await ask('history')
   if (!chats.ok) {
     note(ctx, 'historial', chats)
-    return { key: 'historial', state: 'warn', text: 'Meta no dejó traer los chats del celular. Se pueden pedir una sola vez, dentro de las 24 horas de conectar el número. Lo nuevo llega igual.' }
+    // Con esto se ve (o se le muestra al soporte de Meta) en qué estado tiene el número.
+    for (const fields of ['status,platform_type,is_on_biz_app,account_mode,health_status', 'last_onboarded_time']) {
+      const about = await graphCall(channel, token, 'GET', number, { fields })
+      console.warn('connect: el número según Meta', JSON.stringify(about.ok ? about.data : { message: about.message }))
+    }
+    return false
   }
-  Object.assign(patch, { history_status: 'running', history_progress: 0, history_at: new Date().toISOString() })
-  return { key: 'historial', state: 'ok', text: 'Trayendo los chats del celular. Dejá WhatsApp Business abierto hasta que termine' }
+  // Meta abrió el pase entre un pedido y el otro: la agenda se pide de nuevo.
+  if (!names.ok) await ask('smb_app_state_sync')
+  // Las primeras partes pueden llegar antes que esta línea: sólo se anota si el webhook no anotó nada.
+  const { error } = await db
+    .from('channels')
+    .update({ history_status: 'running', history_progress: 0, history_at: new Date().toISOString() })
+    .eq('id', channel.id)
+    .eq('org_id', orgId)
+    .is('history_status', null)
+  if (error) console.error('connect: historial', errText(error))
+  return true
+}
+
+/** Los chats y la agenda del celular. Se piden una sola vez; después sólo se cuenta cómo va. */
+async function phoneHistory(ctx: Context, number: string): Promise<Check> {
+  const { channel } = ctx
+  if (channel.history_status === 'declined') {
+    return { key: 'historial', state: 'ok', text: 'Los chats anteriores quedan sólo en el celular: así se eligió al conectarlo' }
+  }
+  if (channel.history_status === 'done') return { key: 'historial', state: 'ok', text: 'Los chats del celular ya están en fonOS' }
+  if (channel.history_status === 'running') return { key: 'historial', state: 'ok', text: `Trayendo los chats del celular: ${channel.history_progress} %` }
+  if (await askHistory(ctx, number)) {
+    return { key: 'historial', state: 'ok', text: 'Trayendo los chats del celular. Dejá WhatsApp Business abierto hasta que termine' }
+  }
+  const since = channel.on_phone && channel.phone_since ? Date.parse(channel.phone_since) : Date.now()
+  return {
+    key: 'historial',
+    state: 'warn',
+    text: Date.now() - since < HISTORY_WINDOW_MS
+      ? 'Meta todavía no deja traer los chats del celular. fonOS lo vuelve a pedir solo, hasta 24 horas después de conectar el número. Lo nuevo llega igual.'
+      : 'Meta no dejó traer los chats del celular en las 24 horas que da para pedirlos. Quedan en el celular; lo nuevo llega igual.',
+  }
 }
 
 async function whatsapp(ctx: Context, pin: string | null): Promise<Report> {
@@ -237,7 +271,7 @@ async function whatsapp(ctx: Context, pin: string | null): Promise<Report> {
     if (sub.ok) {
       if (!channel.waba_id) patch.waba_id = account
       checks.push({ key: 'avisos', state: 'ok', text: 'Meta le avisa a fonOS de cada mensaje' })
-      if (onPhone) checks.push(await phoneHistory(ctx, number, patch))
+      if (onPhone) checks.push(await phoneHistory(ctx, number))
     } else {
       note(ctx, 'avisos', sub)
       checks.push({
@@ -258,53 +292,190 @@ async function whatsapp(ctx: Context, pin: string | null): Promise<Report> {
 
 // ── Instagram ────────────────────────────────────────────────────────────────
 
-async function instagram(ctx: Context): Promise<Report> {
+// Los permisos que necesita la clave para llegar a Instagram por la página de Facebook.
+const PAGE_SCOPES = 'instagram_basic, instagram_manage_messages, pages_show_list, pages_read_engagement, pages_manage_metadata y business_management'
+
+/** Meta suele nombrar el permiso que falta: «… one of these permissions is needed: pages_messaging». */
+const namedScope = (message: string): string | null => message.match(/\b(pages_[a-z_]+|instagram_[a-z_]+|business_management)\b/)?.[1] ?? null
+
+/**
+ * La página de Facebook vinculada a la cuenta de Instagram. Por ella se llega a la
+ * cuenta sin que nadie inicie sesión en Instagram desde Meta: alcanza con
+ * asignarle la página al usuario del sistema. Con la clave de la página misma,
+ * «me» es la página.
+ */
+async function linkedPage(ctx: Context): Promise<string | null> {
   const { channel, token } = ctx
+  const want = channel.external_id
+  const res = await graphCall(channel, token, 'GET', 'me/accounts', { fields: 'id,instagram_business_account{id}', limit: '100' })
+  if (res.ok) {
+    const pages = (Array.isArray(res.data.data) ? res.data.data : []) as { id?: unknown; instagram_business_account?: { id?: unknown } | null }[]
+    const linked = pages.filter((p) => META_ID.test(String(p.id ?? '')) && META_ID.test(String(p.instagram_business_account?.id ?? '')))
+    const hit = want ? linked.find((p) => String(p.instagram_business_account?.id) === want) : linked.length === 1 ? linked[0] : undefined
+    return hit ? String(hit.id) : null
+  }
+  const me = await graphCall(channel, token, 'GET', 'me', { fields: 'id,instagram_business_account{id}' })
+  if (!me.ok) return null
+  const id = String(me.data.id ?? '')
+  const ig = String((me.data.instagram_business_account as { id?: unknown } | null | undefined)?.id ?? '')
+  return META_ID.test(id) && META_ID.test(ig) && (!want || ig === want) ? id : null
+}
+
+/** Lo que se le pide a Meta para saber a qué cuenta llega la clave. Por la página, también la clave de la página. */
+async function findInstagram(ctx: Context, page: string | null, viaSystem: boolean): Promise<GraphAnswer & { account?: { id: string | null; username: string | null }; pageToken?: string | null }> {
+  const { channel, token } = ctx
+  if (page) {
+    const res = await graphCall(channel, token, 'GET', page, { fields: 'access_token,instagram_business_account{id,username}' })
+    if (!res.ok) return res
+    const linked = (res.data.instagram_business_account ?? {}) as { id?: unknown; username?: unknown }
+    const pageToken = typeof res.data.access_token === 'string' && res.data.access_token.length > 20 ? res.data.access_token : null
+    return { ...res, account: { id: META_ID.test(String(linked.id ?? '')) ? String(linked.id) : null, username: text(linked.username) }, pageToken }
+  }
+  if (viaSystem) {
+    // El usuario del sistema llega a las cuentas que el negocio le asignó: con el ID se va directo; sin él, si hay una sola, es esa.
+    if (channel.external_id) {
+      const res = await graphCall(channel, token, 'GET', channel.external_id, { fields: 'id,username' })
+      if (!res.ok) return res
+      return { ...res, account: { id: META_ID.test(String(res.data.id ?? '')) ? String(res.data.id) : null, username: text(res.data.username) } }
+    }
+    const res = await graphCall(channel, token, 'GET', 'me/assigned_instagram_accounts', { fields: 'id,username' })
+    if (!res.ok) return res
+    const list = (Array.isArray(res.data.data) ? res.data.data : []) as { id?: unknown; username?: unknown }[]
+    const one = list.length === 1 ? list[0] : null
+    return { ...res, account: { id: one && META_ID.test(String(one.id ?? '')) ? String(one.id) : null, username: one ? text(one.username) : null } }
+  }
+  const res = await graphCall(channel, token, 'GET', 'me', { fields: 'user_id,username' })
+  if (!res.ok) return res
+  return { ...res, account: { id: META_ID.test(String(res.data.user_id ?? '')) ? String(res.data.user_id) : null, username: text(res.data.username) } }
+}
+
+/**
+ * Con una clave de Facebook (no de Instagram) se busca primero la página vinculada:
+ * es el camino que no pide iniciar sesión en Instagram desde Meta. Los avisos y los
+ * mensajes van con la clave de la página, que se saca de la que pegaron y queda
+ * guardada en su lugar (sacada de la de un usuario del sistema, tampoco vence).
+ * `keep` la guarda con la sesión de quien conecta.
+ */
+async function instagram(ctx: Context, keep: (token: string) => Promise<void>): Promise<Report> {
+  const { channel } = ctx
   const checks: Check[] = []
   const patch: Report['patch'] = {}
-  const page = channel.waba_id
+  let page = channel.waba_id
   if (page && !META_ID.test(page)) {
     return { checks: [{ key: 'numero', state: 'error', text: 'El ID de la Página de Facebook tiene que ser sólo números.' }], patch }
   }
+  if (channel.external_id && !META_ID.test(channel.external_id)) {
+    return { checks: [{ key: 'numero', state: 'error', text: 'El ID de la cuenta de Instagram tiene que ser sólo números. No es el @usuario: lo da Meta.' }], patch }
+  }
+  const facebook = !isInstagramToken(ctx.token)
+  // Los permisos y el vencimiento son los de la clave que pegaron: la de la página los hereda.
+  const info = facebook ? await inspectToken(ctx) : null
+  if (!page && facebook) page = await linkedPage(ctx)
+  // Una clave de Facebook sin página es la de un usuario del sistema con la cuenta de Instagram asignada: no vence.
+  const viaSystem = !page && facebook
 
-  const me = page
-    ? await graphCall(channel, token, 'GET', page, { fields: 'instagram_business_account{id,username}' })
-    : await graphCall(channel, token, 'GET', 'me', { fields: 'user_id,username' })
-  if (!me.ok) {
-    note(ctx, 'cuenta', me)
-    const { code } = me.error
+  const found = await findInstagram(ctx, page, viaSystem)
+  if (!found.ok) {
+    note(ctx, 'cuenta', found)
+    const { code } = found.error
     checks.push(
       code === 190
         ? { key: 'clave', state: 'error', text: 'La clave no sirve o ya venció. Generá otra en Meta y pegala de nuevo.' }
         : isPermission(code)
-          ? { key: 'numero', state: 'error', text: 'Esta clave no llega a la cuenta de Instagram. Generala de nuevo entrando con esa cuenta.' }
+          ? {
+              key: 'numero',
+              state: 'error',
+              text: facebook
+                ? `Esta clave no llega a la cuenta de Instagram. En Meta, asignale al usuario del sistema la página de Facebook vinculada a la cuenta, con control total, y generá la clave con ${PAGE_SCOPES}.`
+                : 'Esta clave no llega a la cuenta de Instagram. Generala de nuevo entrando con esa cuenta.',
+            }
           : { key: 'numero', state: 'error', text: NO_ANSWER },
     )
     return { checks, patch }
   }
-  const linked = (page ? (me.data.instagram_business_account ?? {}) : { id: me.data.user_id, username: me.data.username }) as { id?: unknown; username?: unknown }
-  const id = META_ID.test(String(linked.id ?? '')) ? String(linked.id) : null
-  const username = text(linked.username)
-  if (id && channel.external_id && channel.external_id !== id) {
+  const id = found.account?.id ?? null
+  const username = found.account?.username ?? null
+  if (!id) {
+    const problem = viaSystem && !channel.external_id
+      ? 'La clave no tiene una sola cuenta de Instagram asignada. Escribí el ID de la cuenta del local.'
+      : page
+        ? 'Esa página de Facebook no tiene vinculada una cuenta profesional de Instagram.'
+        : 'Meta no devolvió la cuenta de Instagram. Revisá que sea una cuenta profesional.'
+    return { checks: [{ key: 'numero', state: 'error', text: problem }], patch }
+  }
+  if (channel.external_id && channel.external_id !== id) {
     checks.push({ key: 'numero', state: 'error', text: `La clave es de ${username ? `@${username}` : 'otra cuenta'}, con el ID ${id}. En este canal hay otro ID: corregilo.` })
     return { checks, patch }
   }
-  if (id && !channel.external_id) patch.external_id = id
+  if (!channel.external_id) patch.external_id = id
   if (username) patch.display_id = `@${username}`.slice(0, 40)
   checks.push({ key: 'numero', state: 'ok', text: username ? `@${username}` : 'Cuenta encontrada' })
 
-  const sub = await graphCall(channel, token, 'POST', `${page ?? 'me'}/subscribed_apps`, { subscribed_fields: EVENTS })
-  if (sub.ok) checks.push({ key: 'avisos', state: 'ok', text: 'Meta le avisa a fonOS de cada mensaje' })
-  else {
-    note(ctx, 'avisos', sub)
+  if (page) {
+    if (page !== channel.waba_id) patch.waba_id = page
+    if (found.pageToken && found.pageToken !== ctx.token) {
+      await keep(found.pageToken)
+      ctx.token = found.pageToken
+    }
+  }
+
+  const needed = ['instagram_manage_messages', ...(page ? ['pages_manage_metadata'] : [])]
+  const missing = info?.scopes ? needed.filter((s) => !info.scopes!.includes(s)) : []
+  if (missing.length) {
+    const many = missing.length > 1
     checks.push({
-      key: 'avisos', state: 'error',
-      text: isPermission(sub.error.code) ? 'Meta no deja activar los avisos de mensajes. Generá la clave de nuevo, con los permisos de mensajes de Instagram.' : NO_ANSWER,
+      key: 'clave', state: 'error',
+      text: `A la clave le falta${many ? 'n los permisos' : ' el permiso'} ${missing.join(' y ')}: sin ${many ? 'ellos' : 'él'} fonOS no recibe ni manda mensajes. Generá otra con ${many ? 'esos permisos' : 'ese permiso'}.`,
     })
   }
 
-  checks.push(...(await signatureChecks(ctx, page ?? 'me')))
+  const account = page ?? (viaSystem ? id : 'me')
+  let sub = await graphCall(channel, ctx.token, 'POST', `${account}/subscribed_apps`, { subscribed_fields: EVENTS })
+  if (!sub.ok && page && isPermission(sub.error.code)) {
+    // Por la página, Meta pide que esté suscrita a la app con cualquiera de sus campos;
+    // «messages» puede pedir un permiso de Messenger que Instagram no necesita.
+    note(ctx, 'avisos', sub)
+    sub = await graphCall(channel, ctx.token, 'POST', `${account}/subscribed_apps`, { subscribed_fields: 'feed' })
+  }
+  if (sub.ok) checks.push({ key: 'avisos', state: 'ok', text: 'Meta le avisa a fonOS de cada mensaje' })
+  else {
+    note(ctx, 'avisos', sub)
+    const scope = namedScope(sub.message)
+    checks.push({
+      key: 'avisos', state: 'error',
+      text: !isPermission(sub.error.code)
+        ? NO_ANSWER
+        : scope
+          ? `Meta no deja activar los avisos de mensajes: a la clave le falta el permiso ${scope}. Agregalo a la app en Meta si no está y generá la clave de nuevo con ese permiso.`
+          : facebook
+            ? 'Meta no deja activar los avisos de mensajes. Revisá que la clave tenga instagram_manage_messages y que en la app de Instagram esté prendido «Permitir acceso a los mensajes».'
+            : 'Meta no deja activar los avisos de mensajes. Generá la clave de nuevo, con los permisos de mensajes de Instagram.',
+    })
+  }
+
+  checks.push(...(await signatureChecks(ctx, account)), ...expiryCheck(info, ctx.timezone))
   return { checks, patch }
+}
+
+// ── El reloj ─────────────────────────────────────────────────────────────────
+
+/** Vuelve a pedir los chats de los números a los que Meta se los rechazó. */
+async function retryHistory(db: Db): Promise<Response> {
+  const { data, error } = await db.rpc('claim_phone_history')
+  if (error) throw new Error(`claim_phone_history: ${errText(error)}`)
+  const pending = (data ?? []) as Channel[]
+  let started = 0
+  for (const channel of pending) {
+    try {
+      const token = await getSecret(db, channel.org_id, `channel:${channel.id}:token`)
+      if (!token || !META_ID.test(channel.external_id ?? '')) continue
+      if (await askHistory({ db, orgId: channel.org_id, timezone: '', channel, token }, channel.external_id!)) started += 1
+    } catch (err) {
+      console.error('connect: historial', JSON.stringify({ channel: channel.id }), errText(err))
+    }
+  }
+  if (pending.length) console.log('connect: historial', JSON.stringify({ pending: pending.length, started }))
+  return json({ ok: true })
 }
 
 // ── El pedido ────────────────────────────────────────────────────────────────
@@ -314,6 +485,7 @@ Deno.serve(async (req: Request) => {
   if (pre) return pre
   try {
     if (req.method !== 'POST') throw new HttpError('invalido', 'Método no permitido.', 405)
+    if (new URL(req.url).pathname.endsWith('/historial')) return await retryHistory(serviceClient())
     const caller = await requireUser(req)
     const input = await readJson(req, 4 * 1024)
     if (!isUuid(input.channel_id)) throw new HttpError('invalido', 'Falta indicar el canal.')
@@ -323,7 +495,7 @@ Deno.serve(async (req: Request) => {
     // Con el cliente del usuario: RLS sólo devuelve canales de sus organizaciones.
     const found = await caller.db
       .from('channels')
-      .select('id, org_id, platform, external_id, waba_id, graph_version, status, history_status, history_progress')
+      .select('id, org_id, platform, external_id, waba_id, graph_version, status, history_status, history_progress, on_phone, phone_since')
       .eq('id', input.channel_id)
       .maybeSingle()
     if (found.error) throw new Error(`channels: ${errText(found.error)}`)
@@ -341,7 +513,12 @@ Deno.serve(async (req: Request) => {
     if (!token) throw new HttpError('sin_clave', 'Falta pegar el token de acceso de este canal.')
 
     const ctx: Context = { db, orgId, timezone: text(org.data?.timezone) ?? 'America/Argentina/Buenos_Aires', channel, token }
-    const { checks, patch } = channel.platform === 'whatsapp' ? await whatsapp(ctx, pin) : await instagram(ctx)
+    // Con la sesión de quien conecta, como cuando pega la clave: la base sólo deja al dueño o a un administrador.
+    const keep = async (value: string) => {
+      const { error } = await caller.db.rpc('set_secret', { p_org: orgId, p_name: `channel:${channel.id}:token`, p_value: value })
+      if (error) throw new Error(`set_secret: ${errText(error)}`)
+    }
+    const { checks, patch } = channel.platform === 'whatsapp' ? await whatsapp(ctx, pin) : await instagram(ctx, keep)
     const problem = checks.find((c) => c.state === 'error') ?? null
 
     const saved = await db

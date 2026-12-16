@@ -44,8 +44,9 @@ const STEPS: { title: string; text: string }[] = [
   },
 ]
 
+// Por la página de Facebook vinculada: no pide iniciar sesión en Instagram desde Meta, y la clave (del usuario del sistema) no vence.
 const INSTAGRAM =
-  'En la misma app, agregá el producto «Instagram», conectá tu cuenta profesional y generá su token. Cargá el ID de la cuenta y el token en el canal de Instagram, usá la misma URL del webhook y suscribite también a «messages».'
+  'La cuenta de Instagram tiene que estar vinculada a una página de Facebook del negocio. En la configuración del negocio, en «Páginas», asignale esa página al usuario del sistema con «Mensajes y llamadas» y «Actividad de la comunidad». En tu app, agregá los permisos instagram_basic, instagram_manage_messages, pages_show_list, pages_read_engagement y business_management (caso de uso de Instagram) y pages_manage_metadata (caso de uso «Administra todo en tu página»). En «API setup with Unified login → Configura los webhooks» pegá la misma URL y token de verificación y suscribí messages y message_reactions. Generá la clave del usuario del sistema con esos seis permisos y cargala en el canal de Instagram, con el ID de la cuenta: fonOS encuentra la página sola. Por último, en la app de Instagram prendé «Permitir el acceso a los mensajes» (Mensajes y respuestas a historias → Controles de mensajes → Herramientas conectadas).'
 
 export function MetaGuia() {
   const [open, setOpen] = useState(false)
