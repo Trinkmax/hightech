@@ -4,7 +4,7 @@
 //   node --experimental-strip-types supabase/functions/_shared/meta-payload.test.ts
 import assert from 'node:assert/strict'
 import process from 'node:process'
-import { baseMime, mediaKind, mediaPathProblem, messagePayloads, textPayloads } from './meta-payload.ts'
+import { baseMime, buttonWord, clip, interactivePayloads, mediaKind, mediaPathProblem, messagePayloads, replyIdOf, templatePayloads, textPayloads } from './meta-payload.ts'
 
 let failed = 0
 function test(name: string, fn: () => void): void {
@@ -118,6 +118,90 @@ test('Instagram: adjunto y, si hay texto, un segundo mensaje', () => {
     const [m] = messagePayloads('instagram', '178', { body: null, media: { kind, link: LINK } })
     assert.deepEqual(m.message, { attachment: { type: kind, payload: { url: LINK } } })
   }
+})
+
+test('botones de respuesta: WhatsApp con sus topes, Instagram como respuestas rápidas', () => {
+  const build = interactivePayloads({
+    kind: 'buttons',
+    buttons: [
+      { id: 'turno:ok:abc', title: 'Confirmo' },
+      { id: 'turno:change:abc', title: 'Cambiar horario de mi turno de mañana' },
+      { id: 'c', title: 'c' },
+      { id: 'd', title: 'sobra' },
+    ],
+  })
+  const [wa] = build('whatsapp', '5493510000000', { body: '¿Me lo confirmás?' })
+  assert.equal(wa.type, 'interactive')
+  const i = wa.interactive as { type: string; body: { text: string }; action: { buttons: { reply: { id: string; title: string } }[] } }
+  assert.equal(i.type, 'button')
+  assert.equal(i.body.text, '¿Me lo confirmás?')
+  // WhatsApp acepta hasta 3 botones de hasta 20 caracteres.
+  assert.equal(i.action.buttons.length, 3)
+  assert.equal(i.action.buttons[0].reply.id, 'turno:ok:abc')
+  assert.ok([...i.action.buttons[1].reply.title].length <= 20)
+  const [ig] = build('instagram', '178', { body: '¿Me lo confirmás?' })
+  const m = ig.message as { text: string; quick_replies: { content_type: string; title: string; payload: string }[] }
+  assert.equal(m.text, '¿Me lo confirmás?')
+  assert.equal(m.quick_replies.length, 4)
+  assert.deepEqual(m.quick_replies[0], { content_type: 'text', title: 'Confirmo', payload: 'turno:ok:abc' })
+})
+
+test('lista de horarios: hasta 10 filas, títulos de 24 y descripción de 72', () => {
+  const rows = Array.from({ length: 12 }, (_, k) => ({ id: `turno:pick:${1_800_000_000_000 + k}:visita`, title: `Mié 18 · ${10 + k}:00`, description: 'Ver equipos · 30 min' }))
+  const [wa] = interactivePayloads({ kind: 'list', button: 'Ver horarios disponibles hoy', rows })('whatsapp', '549351', { body: 'Elegí 👇' })
+  const i = wa.interactive as { type: string; action: { button: string; sections: { title: string; rows: { id: string; title: string; description?: string }[] }[] } }
+  assert.equal(i.type, 'list')
+  assert.ok([...i.action.button].length <= 20)
+  assert.equal(i.action.sections.length, 1)
+  assert.equal(i.action.sections[0].rows.length, 10)
+  assert.equal(i.action.sections[0].rows[0].id, rows[0].id)
+  assert.equal(i.action.sections[0].rows[0].description, 'Ver equipos · 30 min')
+  assert.equal(clip('Miércoles 30 de septiembre', 24).length <= 24, true)
+  assert.equal(clip('Hola', 24), 'Hola')
+})
+
+test('plantilla con variables y botones de respuesta rápida', () => {
+  const build = templatePayloads({
+    name: ' recordatorio_turno ',
+    language: 'es_AR',
+    body: [{ text: 'Sofía' }, { text: 'HighTech\n Centro' }, { text: '' }],
+    // El segundo botón de la plantilla es un enlace: no lleva datos, pero cuenta para el índice.
+    quickReplies: ['turno:ok:abc', null, 'turno:change:abc'],
+  })
+  const [wa] = build('whatsapp', '549351', { body: 'ignorado' })
+  const t = wa.template as { name: string; language: { code: string }; components: Record<string, unknown>[] }
+  assert.equal(t.name, 'recordatorio_turno')
+  assert.equal(t.language.code, 'es_AR')
+  assert.deepEqual(t.components[0], {
+    type: 'body',
+    // Sin saltos de línea y nunca vacías: Meta las rechaza.
+    parameters: [{ type: 'text', text: 'Sofía' }, { type: 'text', text: 'HighTech Centro' }, { type: 'text', text: '-' }],
+  })
+  assert.deepEqual(t.components[1], { type: 'button', sub_type: 'quick_reply', index: '0', parameters: [{ type: 'payload', payload: 'turno:ok:abc' }] })
+  assert.deepEqual(t.components[2], { type: 'button', sub_type: 'quick_reply', index: '2', parameters: [{ type: 'payload', payload: 'turno:change:abc' }] })
+  assert.equal(t.components.length, 3)
+  // Con variables con nombre van con su nombre.
+  const [named] = templatePayloads({ name: 'x', language: 'es', body: [{ name: 'nombre', text: 'Ana' }] })('whatsapp', '1', { body: null })
+  assert.deepEqual((named.template as { components: unknown[] }).components[0], { type: 'body', parameters: [{ type: 'text', parameter_name: 'nombre', text: 'Ana' }] })
+  // Sin variables ni botones, la plantilla va sola.
+  const [plain] = templatePayloads({ name: 'x', language: 'es', body: [] })('whatsapp', '1', { body: null })
+  assert.equal('components' in (plain.template as object), false)
+})
+
+test('lo que vuelve cuando el cliente toca un botón', () => {
+  assert.equal(replyIdOf({ reply_id: 'turno:ok:abc' }), 'turno:ok:abc')
+  assert.equal(replyIdOf({ payload: ' turno:pick:1:visita ' }), 'turno:pick:1:visita')
+  assert.equal(replyIdOf({ quick_reply: 'turno:more' }), 'turno:more')
+  assert.equal(replyIdOf({ reply_id: '' }), null)
+  assert.equal(replyIdOf(null), null)
+  assert.equal(buttonWord('Confirmo'), 'ok')
+  assert.equal(buttonWord('¡Sí, confirmo!'), 'ok')
+  assert.equal(buttonWord('Ahí estaré'), 'ok')
+  assert.equal(buttonWord('Cambiar horario'), 'change')
+  assert.equal(buttonWord('Elegir otro'), 'change')
+  assert.equal(buttonWord('No puedo ir'), 'cancel')
+  assert.equal(buttonWord('confirmo que mañana paso a las 5'), null)
+  assert.equal(buttonWord('Hola'), null)
 })
 
 if (failed > 0) {

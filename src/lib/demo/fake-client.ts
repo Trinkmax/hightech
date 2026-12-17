@@ -10,6 +10,7 @@
 // reglas que las de Postgres (ver supabase/migrations).
 // =============================================================================
 
+import { agendaConfig } from '@/lib/domain/agenda'
 import { COLUMNS } from './columns'
 import { buildDemoDb, DEMO_ORG_ID, DEMO_USER_ID, type DemoDb } from './fixtures'
 
@@ -22,7 +23,7 @@ const uid = () =>
     : `d-${Math.random().toString(16).slice(2)}-${Date.now().toString(16)}`
 const nowIso = () => new Date().toISOString()
 const ok = <T,>(data: T) => ({ data, error: null })
-const fail = (message: string, code = 'P0001') => ({ data: null, error: { message, code } })
+const fail = (message: string, code = 'P0001', hint?: string) => ({ data: null, error: { message, code, ...(hint ? { hint } : {}) } })
 const dayAR = (iso: string) => new Date(Date.parse(iso) - 3 * 3_600_000).toISOString().slice(0, 10)
 
 class FakeDb {
@@ -48,6 +49,8 @@ class FakeDb {
       for (const r of out) this.emit(table, 'DELETE', {}, r)
     }
     for (const table of ['messages', 'conversation_tags', 'ai_drafts', 'follow_ups']) drop(table, (r) => chats.has(r.conversation_id))
+    // Como en la base: sus turnos, tasaciones y presupuestos se van con la ficha.
+    for (const table of ['appointments', 'appraisals', 'quotes']) drop(table, (r) => r.contact_id === contactId)
     drop('conversations', (r) => chats.has(r.id))
     for (const s of t.sales) {
       if (s.contact_id === contactId) s.contact_id = null
@@ -166,7 +169,21 @@ class FakeDb {
     if (table === 'purchase_orders' && select.includes('items:')) {
       return { ...row, items: t.purchase_order_items.filter((i) => i.order_id === row.id) }
     }
+    if (table === 'appointments' && select.includes('contact:')) {
+      return { ...row, contact: t.contacts.find((c) => c.id === row.contact_id) ?? null }
+    }
     return row
+  }
+
+  /** ¿Cuántos turnos vivos se pisan con ese rango? (como fonos_private.appointment_busy) */
+  busy(org: string, starts: number, ends: number, except?: string): number {
+    const now = Date.now()
+    return this.t.appointments.filter((a) =>
+      a.org_id === org && a.id !== except && Date.parse(a.starts_at) < ends && Date.parse(a.ends_at) > starts &&
+      (a.status === 'confirmed' || (a.status === 'pending' && (!a.hold_until || Date.parse(a.hold_until) > now)))).length
+  }
+  capacity(org: string): number {
+    return agendaConfig(this.t.organizations.find((o) => o.id === org)?.settings?.agenda).capacity
   }
 
   // ── Lo que en la base hacen los disparadores ──────────────────────────────
@@ -244,6 +261,8 @@ class FakeDb {
       if ('updated_at' in (DEFAULTS[table] ?? {})) row.updated_at = row.created_at
       // Lo que en la base es «default now()».
       if (table === 'stock_items' && !row.received_at) row.received_at = row.created_at
+      // Lo que pone el disparador quote_number.
+      if (table === 'quotes') row.number = Math.max(0, ...t.quotes.filter((q) => q.org_id === row.org_id).map((q) => q.number)) + 1
       t[table].push(row)
       out.push(row)
       this.afterInsert(table, row)
@@ -285,6 +304,17 @@ const DEFAULTS: Record<string, Row> = {
   automations: { trigger: {}, actions: [], is_active: true, runs_count: 0, last_run_at: null, description: null },
   channels: { graph_version: 'v24.0', status: 'disconnected', external_id: null, display_id: null, waba_id: null, last_event_at: null, last_error: null },
   conversation_tags: { source: 'user' },
+  appointments: {
+    service: 'visita', title: null, product: null, customer_name: null, customer_phone: null, status: 'confirmed', source: 'staff', hold_until: null,
+    customer_confirmed_at: null, notified_at: null, reminded_day_at: null, reminded_hours_at: null, reminder_claimed_at: null, reminder_note: null,
+    notes: null, assigned_to: null, cancel_reason: null, created_by: DEMO_USER_ID, contact_id: null, conversation_id: null, updated_at: null,
+  },
+  appraisals: { status: 'sent', answers: {}, storage: null, color: null, battery: null, grade: null, contact_id: null, conversation_id: null, created_by: DEMO_USER_ID },
+  quotes: {
+    status: 'sent', items: [], trade_in: null, discount_usd: 0, template: 'caja', options: {}, valid_until: null, message_id: null, customer_name: null,
+    contact_id: null, conversation_id: null, fx_rate: null, total_ars: null, created_by: DEMO_USER_ID, updated_at: null,
+  },
+  calendar_feeds: { label: null, hint: null, last_used_at: null, revoked_at: null, user_id: DEMO_USER_ID, token_hash: 'demo' },
 }
 
 // ── El armador de consultas (lo mínimo de PostgREST) ─────────────────────────
@@ -748,6 +778,39 @@ function rpc(db: FakeDb, name: string, a: Row): { data: any; error: any } {
       db.emit('memberships', 'INSERT', m)
       return ok({ user_id: m.user_id, role: m.role, display_name: m.display_name, email })
     }
+    case 'book_appointment': {
+      const p = a.p ?? {}
+      const starts = Date.parse(p.starts_at)
+      if (!Number.isFinite(starts)) return fail('Faltan el día y la hora del turno')
+      const minutes = Math.min(720, Math.max(5, Number(p.minutes ?? 30)))
+      const ends = starts + minutes * 60_000
+      if (!p.force && db.busy(p.org_id, starts, ends) >= db.capacity(p.org_id)) return fail('Ese horario ya está ocupado', 'P0001', 'ocupado')
+      const row = db.insert('appointments', {
+        org_id: p.org_id, contact_id: p.contact_id ?? null, conversation_id: p.conversation_id ?? null, service: p.service || 'visita',
+        title: p.title ?? null, product: p.product?.trim() || null, customer_name: p.customer_name?.trim() || null, customer_phone: p.customer_phone?.trim() || null,
+        starts_at: new Date(starts).toISOString(), ends_at: new Date(ends).toISOString(), status: p.status ?? 'confirmed', source: p.source ?? 'staff',
+        hold_until: p.hold_minutes ? new Date(Date.now() + Number(p.hold_minutes) * 60_000).toISOString() : null,
+        customer_confirmed_at: p.customer_confirmed ? nowIso() : null, notes: p.notes?.trim() || null,
+      })[0]
+      return ok(structuredClone(row))
+    }
+    case 'move_appointment': {
+      const x = t.appointments.find((r) => r.id === a.p_id)
+      if (!x) return fail('No encontramos ese turno')
+      if (['cancelled', 'done', 'no_show'].includes(x.status)) return fail('Ese turno ya no se puede mover')
+      const starts = Date.parse(a.p_starts)
+      const span = a.p_minutes ? Number(a.p_minutes) * 60_000 : Date.parse(x.ends_at) - Date.parse(x.starts_at)
+      if (!a.p_force && db.busy(x.org_id, starts, starts + span, x.id) >= db.capacity(x.org_id)) return fail('Ese horario ya está ocupado', 'P0001', 'ocupado')
+      const old = { ...x }
+      Object.assign(x, {
+        starts_at: new Date(starts).toISOString(), ends_at: new Date(starts + span).toISOString(), hold_until: null, customer_confirmed_at: null,
+        notified_at: null, reminded_day_at: null, reminded_hours_at: null, reminder_claimed_at: null, reminder_note: null, updated_at: nowIso(),
+      })
+      db.emit('appointments', 'UPDATE', x, old)
+      return ok(structuredClone(x))
+    }
+    case 'create_calendar_feed':
+      return ok(`cal_demo${uid().replace(/-/g, '').slice(0, 24)}`)
     case 'secrets_status':
       return ok([])
     case 'set_secret':

@@ -17,6 +17,16 @@ const SHARED = [
   'src/lib/domain/list-owner.ts',
   'src/lib/chats/pending.ts',
   'src/lib/chats/followups.ts',
+  'src/lib/domain/agenda.ts',
+  // Presupuestos que arma y manda Tex solo (las mismas plantillas que la app).
+  'src/lib/domain/presupuesto.ts',
+  'src/lib/domain/quote-draw.ts',
+  'src/lib/domain/quote-auto.ts',
+  'src/lib/domain/sale-catalog.ts',
+  'src/lib/domain/device-art.ts',
+  'src/lib/domain/art-paint.ts',
+  'src/lib/domain/devices.ts',
+  'src/lib/domain/colors.ts',
 ]
 
 for (const file of SHARED) {

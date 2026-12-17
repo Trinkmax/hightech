@@ -106,3 +106,153 @@ export const messagePayloads: PayloadBuilder = (platform, to, out, replyTo) => {
   }
   return caption && !fits ? [first, whatsappText(to, caption)] : [first]
 }
+
+// ── Botones, listas y plantillas ─────────────────────────────────────────────
+// Lo que usan los turnos: el cliente toca un botón o elige un horario de una
+// lista y el id de lo que tocó vuelve en el webhook. Los topes son los de Meta:
+// si se pasan, rechaza el mensaje entero.
+
+export interface ReplyButton {
+  /** Vuelve tal cual en el webhook (`turno:ok:<id>`…). */
+  id: string
+  title: string
+}
+
+export interface ListRow {
+  id: string
+  title: string
+  description?: string | null
+}
+
+/** Como se guarda en messages.media_meta.interactive (y como la app lo dibuja). */
+export type Interactive =
+  | { kind: 'buttons'; buttons: ReplyButton[] }
+  | { kind: 'list'; button: string; rows: ListRow[]; section?: string | null }
+
+/** Corta sin partir una letra ni un emoji. */
+export function clip(text: string, max: number): string {
+  const chars = [...text.trim()]
+  return chars.length <= max ? chars.join('') : chars.slice(0, Math.max(1, max - 1)).join('') + '…'
+}
+
+// WhatsApp: el texto de un mensaje con botones o lista entra en 1024 caracteres.
+const WA_INTERACTIVE_BODY = 1024
+
+/** Instagram mide en bytes (1000): se corta sin partir una letra. */
+function igText(text: string): string {
+  let out = text
+  while (new TextEncoder().encode(out).length > 1000) out = [...out].slice(0, -1).join('')
+  return out
+}
+
+/**
+ * Un mensaje con botones de respuesta o con una lista para elegir. En WhatsApp
+ * son los mensajes interactivos (hasta 3 botones, o una lista de hasta 10
+ * filas); en Instagram, respuestas rápidas debajo del texto (hasta 13).
+ */
+export function interactivePayloads(i: Interactive): PayloadBuilder {
+  return (platform, to, out) => {
+    const body = (out.body ?? '').trim()
+    const options = i.kind === 'buttons' ? i.buttons.map((b) => ({ id: b.id, title: b.title })) : i.rows.map((r) => ({ id: r.id, title: r.title }))
+    if (platform === 'instagram') {
+      return [{
+        recipient: { id: to },
+        message: {
+          text: igText(body),
+          quick_replies: options.slice(0, 13).map((o) => ({ content_type: 'text', title: clip(o.title, 20), payload: o.id.slice(0, 1000) })),
+        },
+      }]
+    }
+    const interactive = i.kind === 'buttons'
+      ? {
+        type: 'button',
+        body: { text: clip(body, WA_INTERACTIVE_BODY) },
+        action: { buttons: i.buttons.slice(0, 3).map((b) => ({ type: 'reply', reply: { id: b.id.slice(0, 256), title: clip(b.title, 20) } })) },
+      }
+      : {
+        type: 'list',
+        body: { text: clip(body, WA_INTERACTIVE_BODY) },
+        action: {
+          button: clip(i.button, 20),
+          sections: [{
+            title: clip(i.section || 'Horarios', 24),
+            rows: i.rows.slice(0, 10).map((r) => ({
+              id: r.id.slice(0, 200),
+              title: clip(r.title, 24),
+              ...(r.description ? { description: clip(r.description, 72) } : {}),
+            })),
+          }],
+        },
+      }
+    return [{ messaging_product: 'whatsapp', recipient_type: 'individual', to, type: 'interactive', interactive }]
+  }
+}
+
+export interface TemplateParam {
+  /** Para las plantillas con variables con nombre ({{nombre}}); las numeradas van en orden. */
+  name?: string | null
+  text: string
+}
+
+export interface TemplateSpec {
+  name: string
+  language: string
+  body: TemplateParam[]
+  /**
+   * Lo que devuelve cada botón de respuesta rápida, en el orden de los botones de
+   * la plantilla (null en la posición de un botón que no es de respuesta rápida).
+   */
+  quickReplies?: (string | null)[]
+}
+
+/**
+ * Una plantilla aprobada (sólo WhatsApp: es lo único que se puede mandar pasadas
+ * las 24 h). Meta rechaza variables vacías, con saltos de línea o con más de
+ * cuatro espacios seguidos.
+ */
+export function templatePayloads(t: TemplateSpec): PayloadBuilder {
+  const parameters = t.body.map((p) => ({
+    type: 'text',
+    ...(p.name ? { parameter_name: p.name } : {}),
+    text: clip(p.text.replace(/\s+/g, ' ').trim() || '-', 60),
+  }))
+  const buttons = (t.quickReplies ?? []).flatMap((payload, index) =>
+    payload ? [{ type: 'button', sub_type: 'quick_reply', index: String(index), parameters: [{ type: 'payload', payload: payload.slice(0, 128) }] }] : []
+  )
+  const components = [...(parameters.length ? [{ type: 'body', parameters }] : []), ...buttons]
+  return (_platform, to) => [{
+    messaging_product: 'whatsapp',
+    recipient_type: 'individual',
+    to,
+    type: 'template',
+    template: { name: t.name.trim(), language: { code: t.language.trim() || 'es_AR' }, ...(components.length ? { components } : {}) },
+  }]
+}
+
+// ── Lo que vuelve cuando el cliente toca ─────────────────────────────────────
+
+/**
+ * El id de lo que tocó: el botón o la fila de la lista (WhatsApp), el botón de
+ * una plantilla o una respuesta rápida o un botón de Instagram. Así lo guarda el
+ * webhook en messages.media_meta.
+ */
+export function replyIdOf(meta: unknown): string | null {
+  const m = meta && typeof meta === 'object' && !Array.isArray(meta) ? (meta as Record<string, unknown>) : {}
+  for (const key of ['reply_id', 'payload', 'quick_reply']) {
+    const v = m[key]
+    if (typeof v === 'string' && v.trim()) return v.trim().slice(0, 256)
+  }
+  return null
+}
+
+/**
+ * Un botón de plantilla mandado sin datos propios devuelve su texto: «Confirmo»,
+ * «Cambiar horario». Qué quiso decir, o null si no es ninguno de esos.
+ */
+export function buttonWord(text: string | null | undefined): 'ok' | 'change' | 'cancel' | null {
+  const t = (text ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[¡!¿?.,]/g, '').trim()
+  if (/^(?:si )?(?:confirmo|confirmar|confirmado|ahi estare|voy)$/.test(t)) return 'ok'
+  if (/^(?:cambiar(?: (?:el )?horario)?|elegir otro(?: horario)?|otro horario|reprogramar)$/.test(t)) return 'change'
+  if (/^(?:cancelar(?: turno)?|no puedo(?: ir)?)$/.test(t)) return 'cancel'
+  return null
+}

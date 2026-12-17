@@ -8,7 +8,7 @@ import { browser } from 'react-dom'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import {
-  CaretUpDown, ChatsCircle, Check, DeviceMobile, GearSix, House, Moon, Plus, SignOut, SquaresFour, Storefront, Sun,
+  CalendarBlank, CaretUpDown, ChatsCircle, Check, DeviceMobile, GearSix, House, Moon, Plus, SignOut, SquaresFour, Storefront, Sun,
   Truck, Wallet, type Icon,
 } from '@phosphor-icons/react'
 import { useOrg, useOrgState, useSession, useTheme } from '@/lib/app/providers'
@@ -19,6 +19,7 @@ import { useFx, useInboxCounts, useRealtimeBridge } from '@/lib/data/core'
 import { supabase } from '@/lib/supabase/client'
 import { cn, num } from '@/lib/utils'
 import { Avatar, Logo, Menu, MenuItem, MenuLabel, MenuSeparator, Wordmark } from '@/components/ui/bits'
+import { ToolsHost } from '@/components/herramientas/host'
 import { TabBar, type TabDef } from './tab-bar'
 
 const WA_TINT = 'var(--wa-accent-strong)'
@@ -35,6 +36,7 @@ interface NavItem {
 const NAV: NavItem[] = [
   { key: 'inicio', href: '/inicio', label: 'Inicio', icon: House, group: 'main' },
   { key: 'chats', href: '/chats', label: 'Chats', icon: ChatsCircle, tint: WA_TINT, group: 'main' },
+  { key: 'agenda', href: '/agenda', label: 'Agenda', icon: CalendarBlank, group: 'main' },
   { key: 'vender', href: '/vender', label: 'Vender', icon: Storefront, group: 'main' },
   { key: 'stock', href: '/stock', label: 'Stock', icon: DeviceMobile, group: 'business' },
   { key: 'proveedores', href: '/proveedores', label: 'Proveedores', icon: Truck, group: 'business' },
@@ -235,6 +237,7 @@ function Inside({ children }: { children: ReactNode }) {
       <Sidebar active={activeNav} />
       <div className="min-h-dvh lg:pl-[var(--sidebar-w)]">{children}</div>
       <TabBar tabs={tabs} activeKey={mobileActive} hidden={hidden} onSelect={(t) => router.push(t.href)} />
+      <ToolsHost />
     </>
   )
 }

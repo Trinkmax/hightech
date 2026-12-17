@@ -19,6 +19,7 @@
 //    «refusal» con HTTP 200: se mira SIEMPRE antes de leer el contenido.
 // =============================================================================
 import Anthropic from 'npm:@anthropic-ai/sdk@^1.20.0'
+import { agendaConfig, type BusyLike, freeSlots, whenText } from './agenda.ts'
 import { buildSalesContext, loadThread, nowText, type OrgRow } from './catalog.ts'
 import { AI_KEY_SECRET, type Db, forgetSecret, getSecret } from './clients.ts'
 import { errText, HttpError } from './http.ts'
@@ -231,6 +232,36 @@ function clip(v: unknown, max: number): string {
   return typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : ''
 }
 
+/**
+ * Los próximos horarios libres de la agenda, para que si el cliente quiere
+ * pasar ofrezca horarios reales (y no «cuando quieras»). Va en el turno del
+ * usuario: cambia a cada rato y no tiene que romper el caché del prefijo.
+ */
+async function agendaBlock(db: Db, org: OrgRow): Promise<string> {
+  const raw = (org.settings as { agenda?: Record<string, unknown> }).agenda
+  // Sin la agenda configurada no se inventa un horario de atención (el de fábrica podría no ser el del local).
+  if (!raw || typeof raw !== 'object') return ''
+  const cfg = agendaConfig(raw as never)
+  if (!cfg.enabled) return ''
+  const now = Date.now()
+  const { data, error } = await db.from('appointments').select('starts_at, ends_at, status, hold_until')
+    .eq('org_id', org.id).in('status', ['pending', 'confirmed']).gte('ends_at', new Date(now).toISOString())
+    .lt('starts_at', new Date(now + (cfg.daysAhead + 1) * 86_400_000).toISOString()).limit(1000)
+  if (error) {
+    console.warn('[ai] agenda', org.id, errText(error))
+    return ''
+  }
+  const slots = freeSlots(cfg, org.timezone, (data ?? []) as BusyLike[], now, { perDay: 3, max: 6 })
+  if (!slots.length) return ''
+  const services = cfg.services.map((sv) => `${sv.name} (${sv.minutes} min)`).join(', ')
+  return [
+    'TURNOS DEL LOCAL',
+    `Para: ${services}.`,
+    `Próximos horarios libres: ${slots.map((sl) => whenText(sl.at, org.timezone, now)).join('; ')}.`,
+    'Si quiere pasar, ofrecé dos o tres de esos horarios. No digas que el turno quedó agendado: lo confirma el local.',
+  ].join('\n')
+}
+
 /** Arma el pedido de un borrador: el prefijo cacheable (reglas + datos) y el turno con la conversación. */
 export async function buildDraftRequest(
   db: Db,
@@ -238,10 +269,11 @@ export async function buildDraftRequest(
   conv: ConversationForAi,
   opts: { adjust?: Adjust | null; previous?: string | null } = {},
 ): Promise<DraftRequest> {
-  const [context, thread, contact] = await Promise.all([
+  const [context, thread, contact, agenda] = await Promise.all([
     buildSalesContext(db, org),
     loadThread(db, org, conv.id, 20),
     db.from('contacts').select('name').eq('id', conv.contact_id).eq('org_id', org.id).maybeSingle(),
+    agendaBlock(db, org).catch(() => ''),
   ])
   if (!thread.messages) throw new HttpError('invalido', 'La conversación todavía no tiene mensajes.')
 
@@ -264,6 +296,7 @@ export async function buildDraftRequest(
   const lines = [
     `Ahora: ${nowText(new Date(), org.timezone)} (hora del local).`,
     `Canal: ${PLATFORM_LABEL[conv.platform] ?? conv.platform}.${name ? ` Cliente: ${name} (usá sólo el primer nombre, y sólo si parece un nombre real).` : ''}`,
+    ...(agenda ? ['', agenda] : []),
     '',
     '<conversacion>',
     thread.text,

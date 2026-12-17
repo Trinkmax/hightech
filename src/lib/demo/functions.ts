@@ -5,6 +5,7 @@
 
 import { followUpConfig, productIn, touchText } from '@/lib/chats/followups'
 import { nombreDePila } from '@/lib/chats/pending'
+import { agendaConfig, encodeAction, freeSlots, serviceOf, slotTitle, TURNO_TEXT, whenText } from '@/lib/domain/agenda'
 import { buildCatalog } from '@/lib/domain/catalog'
 import { parsePriceList } from '@/lib/domain/price-list-parser'
 import { quickClassify, suggestReply } from '@/lib/domain/quick-draft'
@@ -149,6 +150,8 @@ export async function demoFunction(name: string, body: Record<string, any>, sign
     return json({ ok: true, orgs: 1, sent: 0, closed: 0, skipped: 0 })
   }
 
+  if (name === 'fonos-agenda') return demoAgenda(body)
+
   if (name === 'fonos-tick') {
     // En el demo no se sale a internet: una planilla no se puede leer de verdad.
     if (body.action === 'sheet') return json({ ok: false, items: 0, message: 'En el modo demo las planillas no se leen. Con tu cuenta se sincronizan solas cada 30 minutos.' })
@@ -167,6 +170,101 @@ export async function demoFunction(name: string, body: Record<string, any>, sign
         { key: 'clave', state: 'ok', text: 'La clave no vence' },
       ],
     })
+  }
+  return json({ code: 'no_disponible', message: 'En el modo demo esto no está disponible.' }, 404)
+}
+
+// ── Turnos ───────────────────────────────────────────────────────────────────
+const TZ = 'America/Argentina/Cordoba'
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+/** Un mensaje que sale o entra en el chat del demo, igual que lo guardaría la base. */
+function say(conversationId: string, direction: 'inbound' | 'outbound', body: string, meta: Record<string, unknown> | null = null, type = 'text') {
+  const db = demoDb()
+  const conv = db.t.conversations.find((c) => c.id === conversationId)
+  if (!conv) return null
+  const row = db.insert('messages', {
+    org_id: conv.org_id, conversation_id: conv.id, direction, type, body, status: direction === 'inbound' ? 'received' : 'sent',
+    sender: direction === 'inbound' ? 'customer' : 'user', sent_by: direction === 'inbound' ? null : DEMO_USER_ID, media_meta: meta,
+  })[0]
+  if (direction === 'outbound') {
+    setTimeout(() => {
+      row.status = 'read'
+      db.emit('messages', 'UPDATE', row)
+    }, 1800)
+  }
+  return row
+}
+
+function texts(a: Record<string, any>) {
+  const db = demoDb()
+  const org = db.t.organizations.find((o) => o.id === a.org_id)
+  const cfg = agendaConfig(org?.settings?.agenda)
+  const contact = db.t.contacts.find((c) => c.id === a.contact_id)
+  return {
+    cfg,
+    t: {
+      firstName: nombreDePila(contact?.name ?? a.customer_name), when: whenText(Date.parse(a.starts_at), TZ, Date.now()),
+      service: serviceOf(cfg, a.service).name, org: org?.name ?? 'el local', address: org?.settings?.business?.address ?? null,
+    },
+  }
+}
+
+const BUTTONS = (id: string) => ({ interactive: { kind: 'buttons', buttons: [{ id: encodeAction({ kind: 'ok', id }), title: 'Confirmo' }, { id: encodeAction({ kind: 'change', id }), title: 'Cambiar horario' }] } })
+
+async function demoAgenda(body: Record<string, any>): Promise<Response> {
+  const db = demoDb()
+  if (body.action === 'notify') {
+    const a = db.t.appointments.find((x) => x.id === body.appointment_id)
+    if (!a) return json({ code: 'no_encontrada', message: 'No encontramos ese turno.' }, 404)
+    const { t } = texts(a)
+    const kind = String(body.kind)
+    const text = kind === 'moved' ? TURNO_TEXT.moved(t) : kind === 'cancelled' ? TURNO_TEXT.cancelled(t) : kind === 'confirmed' ? TURNO_TEXT.confirmed(t)
+      : kind === 'remind' ? TURNO_TEXT.remindDay(t) : TURNO_TEXT.booked(t)
+    if (!a.conversation_id) return json({ ok: true, sent: false, manual: true, text })
+    await wait(350)
+    say(a.conversation_id, 'outbound', text, kind === 'cancelled' || kind === 'confirmed' ? null : BUTTONS(a.id), kind === 'cancelled' || kind === 'confirmed' ? 'text' : 'interactive')
+    Object.assign(a, { notified_at: new Date().toISOString() })
+    db.emit('appointments', 'UPDATE', a)
+    return json({ ok: true, sent: true, text })
+  }
+
+  if (body.action === 'offer') {
+    const conv = db.t.conversations.find((c) => c.id === body.conversation_id)
+    if (!conv) return json({ code: 'no_encontrada', message: 'No encontramos ese chat.' }, 404)
+    const org = db.t.organizations.find((o) => o.id === conv.org_id)
+    const cfg = agendaConfig(org?.settings?.agenda)
+    const service = serviceOf(cfg, body.service || 'visita')
+    const now = Date.now()
+    const slots = freeSlots(cfg, TZ, db.t.appointments as never, now, { minutes: service.minutes })
+    if (!slots.length) return json({ ok: true, sent: false, manual: true, text: TURNO_TEXT.none() })
+    const rows = slots.map((x) => ({ id: encodeAction({ kind: 'pick', at: x.at, service: service.key }), title: slotTitle(x.at, TZ, now), description: `${service.name} · ${service.minutes} min` }))
+    say(conv.id, 'outbound', TURNO_TEXT.offer(), { interactive: { kind: 'list', button: 'Ver horarios', rows } }, 'interactive')
+
+    // El demo muestra el circuito entero: el cliente elige, confirma y el turno aparece solo.
+    void (async () => {
+      await wait(5200)
+      const pick = slots[Math.min(1, slots.length - 1)]
+      const contact = db.t.contacts.find((c) => c.id === conv.contact_id)
+      say(conv.id, 'inbound', slotTitle(pick.at, TZ, Date.now()), { reply_id: rows[Math.min(1, rows.length - 1)].id }, 'interactive')
+      const a = db.insert('appointments', {
+        org_id: conv.org_id, contact_id: conv.contact_id, conversation_id: conv.id, service: service.key, status: 'pending', source: 'customer',
+        starts_at: new Date(pick.at).toISOString(), ends_at: new Date(pick.at + service.minutes * 60_000).toISOString(),
+        hold_until: new Date(Date.now() + 15 * 60_000).toISOString(), customer_name: contact?.name ?? null,
+      })[0]
+      await wait(900)
+      const { t } = texts(a)
+      say(conv.id, 'outbound', TURNO_TEXT.picked(t), { interactive: { kind: 'buttons', buttons: [{ id: encodeAction({ kind: 'ok', id: a.id }), title: 'Confirmar' }, { id: encodeAction({ kind: 'change', id: a.id }), title: 'Elegir otro' }] } }, 'interactive')
+      await wait(4200)
+      say(conv.id, 'inbound', 'Confirmar', { reply_id: encodeAction({ kind: 'ok', id: a.id }) }, 'interactive')
+      const old = { ...a }
+      const approve = cfg.customerBooking === 'approve'
+      Object.assign(a, approve ? { hold_until: null, customer_confirmed_at: new Date().toISOString() } : { status: 'confirmed', hold_until: null, customer_confirmed_at: new Date().toISOString() })
+      db.emit('appointments', 'UPDATE', a, old)
+      await wait(700)
+      say(conv.id, 'outbound', approve ? TURNO_TEXT.waiting() : TURNO_TEXT.confirmed(texts(a).t))
+    })()
+    return json({ ok: true, sent: true, slots: slots.length })
   }
   return json({ code: 'no_disponible', message: 'En el modo demo esto no está disponible.' }, 404)
 }

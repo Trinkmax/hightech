@@ -6,8 +6,8 @@
 
 import type { ComponentType, ReactNode } from 'react'
 import {
-  ChatTeardropText, CircleHalf, ClockCountdown, CreditCard, CurrencyDollar, Database, Key, Lightning, MapPin, Percent, SealPercent, Sparkle,
-  Storefront, Tag, UsersThree, WhatsappLogo,
+  CalendarBlank, ChatTeardropText, CircleHalf, ClockCountdown, CreditCard, CurrencyDollar, Database, Key, Lightning, MapPin, Percent, Receipt, Scales,
+  SealPercent, Storefront, Tag, UsersThree, WhatsappLogo,
 } from '@phosphor-icons/react'
 import { useNow } from '@/lib/app/now'
 import { useMembers, useOrg } from '@/lib/app/providers'
@@ -15,6 +15,7 @@ import { useFx, usePlans, usePromos, useQuickReplies, useTags } from '@/lib/data
 import { useFollowUpConfig } from '@/lib/data/followups'
 import { useApiKeys, useAutomations, useChannels } from '@/lib/data/settings'
 import { ars, num, plural } from '@/lib/utils'
+import { AgendaSheet } from '@/components/ajustes/agenda'
 import { ApiSheet } from '@/components/ajustes/api'
 import { AparienciaSheet, useThemeChoice } from '@/components/ajustes/apariencia'
 import { AutomatizacionesSheet, SeguimientosSheet } from '@/components/ajustes/automatizaciones'
@@ -30,11 +31,17 @@ import { LOCAL_MAIN, LocalSheet } from '@/components/ajustes/local'
 import { NegocioSheet } from '@/components/ajustes/negocio'
 import { ReadOnlyNote, Short, StatusDot, type SectionProps } from '@/components/ajustes/parts'
 import { PreciosSheet } from '@/components/ajustes/precios'
+import { PresupuestosSheet } from '@/components/ajustes/presupuestos'
+import { TasacionAjustesSheet } from '@/components/ajustes/tasacion'
 import { promoLive, PromosSheet } from '@/components/ajustes/promos'
 import { RespuestasSheet } from '@/components/ajustes/respuestas'
 import { useSettingsRoute, type SettingKey } from '@/components/ajustes/route'
 import { Screen } from '@/components/shell/screen'
+import { TexFace } from '@/components/tex/tex'
 import { IconTile, Row, Section } from '@/components/ui/list'
+import { useAgendaConfig } from '@/lib/data/agenda'
+import { useQuoteLook } from '@/lib/data/presupuestos'
+import { TEMPLATES } from '@/lib/domain/presupuesto'
 
 // Apariencia va aparte: recibe el tema de esta pantalla, para que la fila y la hoja digan lo mismo.
 const SHEETS: Record<Exclude<SettingKey, 'apariencia'>, ComponentType<SectionProps>> = {
@@ -53,6 +60,9 @@ const SHEETS: Record<Exclude<SettingKey, 'apariencia'>, ComponentType<SectionPro
   seguimientos: SeguimientosSheet,
   api: ApiSheet,
   datos: DatosSheet,
+  agenda: AgendaSheet,
+  presupuestos: PresupuestosSheet,
+  tasacion: TasacionAjustesSheet,
 }
 
 /**
@@ -80,6 +90,9 @@ export default function AjustesPage() {
   const followUps = useFollowUpConfig()
   const keys = useApiKeys(isAdmin)
   const now = useNow(60_000)
+  const agenda = useAgendaConfig()
+  const quoteLook = useQuoteLook()
+  const tradeMargin = Number(org.settings.tradein?.margin_pct ?? 15)
 
   const business = org.settings.business ?? {}
   const missing = LOCAL_MAIN.filter((k) => !business[k]?.trim()).length
@@ -158,6 +171,27 @@ export default function AjustesPage() {
           />
         </Section>
 
+        <Section title="Atención">
+          <Row
+            icon={<IconTile color="red"><CalendarBlank size={18} weight="fill" /></IconTile>}
+            title="Turnos y recordatorios"
+            value={<Short mobile={agenda.reminders.enabled ? 'Sí' : 'No'}>{agenda.reminders.enabled ? 'Recuerda solo' : 'Sin recordatorios'}</Short>}
+            onClick={() => route.show('agenda')}
+          />
+          <Row
+            icon={<IconTile color="orange"><Receipt size={18} weight="fill" /></IconTile>}
+            title="Presupuestos"
+            value={<Short mobile={org.logo_url ? 'Con logo' : '—'}>{`${TEMPLATES.find((t) => t.key === quoteLook.template)?.name ?? ''}${org.logo_url ? ' · con logo' : ' · sin logo'}`}</Short>}
+            onClick={() => route.show('presupuestos')}
+          />
+          <Row
+            icon={<IconTile color="teal"><Scales size={18} weight="fill" /></IconTile>}
+            title="Tasación de usados"
+            value={`Margen ${num(tradeMargin)} %`}
+            onClick={() => route.show('tasacion')}
+          />
+        </Section>
+
         <Section title="Chats">
           <Row
             icon={<IconTile color="green"><WhatsappLogo size={19} weight="fill" /></IconTile>}
@@ -171,8 +205,8 @@ export default function AjustesPage() {
             onClick={() => route.show('canales')}
           />
           <Row
-            icon={<IconTile color="purple"><Sparkle size={18} weight="fill" /></IconTile>}
-            title="Inteligencia artificial"
+            icon={<span className="grid size-[30px] place-items-center rounded-[8px] bg-[linear-gradient(180deg,#e8f2ff,#cfe3ff)]"><TexFace size={15} /></span>}
+            title="Tex · Inteligencia artificial"
             value={<Short mobile={aiOn ? 'Sí' : 'No'}>{aiOn ? (ai.mode === 'auto' ? 'Responde sola' : 'Sugiere respuestas') : 'Apagada'}</Short>}
             onClick={() => route.show('ia')}
           />

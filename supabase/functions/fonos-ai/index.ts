@@ -15,7 +15,9 @@
 // Pedidos internos (webhook de Meta, fonos-ingest), firmados con x-fonos-internal:
 //  · classify — igual que arriba
 //  · parse_list — devuelve los productos como los leyó el modelo; fonos-ingest les da la forma final
-//  · reply { conversation_id } → { text, model }  la respuesta ya escrita (modo automático)
+//  · reply { conversation_id } → { text, model, media?, quote_id? }  la respuesta ya escrita (modo automático).
+//               Si el cliente pidió precio y está en el catálogo, va con el presupuesto en imagen (la plantilla
+//               del local, ver _shared/auto-quote.ts): `media` es la imagen ya subida y `text`, su epígrafe.
 //
 // Errores: JSON { code, message }. Sin sesión ni firma → 401. Sin clave cargada → 422 sin_clave.
 // =============================================================================
@@ -33,6 +35,7 @@ import {
   parseModel,
   writeReply,
 } from '../_shared/ai.ts'
+import { loadQuoteMoney, planAutoQuote, quoteNote, renderAutoQuote } from '../_shared/auto-quote.ts'
 import { loadOrg, type OrgRow } from '../_shared/catalog.ts'
 import { type Db, requireMember, requireUser, serviceClient } from '../_shared/clients.ts'
 import { corsHeaders, preflight } from '../_shared/cors.ts'
@@ -172,9 +175,24 @@ async function parseList(db: Db, client: Client, org: OrgRow, input: Record<stri
 /** La respuesta ya escrita, de una vez: la usa el webhook para contestar solo (modo automático). */
 async function reply(db: Db, client: Client, org: OrgRow, input: Record<string, unknown>): Promise<Response> {
   const conv = await loadConversation(db, org.id, input.conversation_id)
+  // ¿Pidió precio de algo que está en el catálogo? Entonces va el presupuesto en imagen. Si algo de eso
+  // falla, la respuesta sale igual, sólo con texto.
+  const plan = await planAutoQuote(db, org, conv).catch((err) => {
+    console.warn('[reply] presupuesto', org.id, errText(err))
+    return null
+  })
+  const money = plan ? await loadQuoteMoney(db, org).catch(() => null) : null
   try {
-    const written = await writeReply(client, await buildDraftRequest(db, org, conv))
-    return json({ text: written.text, model: written.model })
+    const req = await buildDraftRequest(db, org, conv)
+    if (plan && money) req.user += `\n\n${quoteNote(plan, money)}`
+    const written = await writeReply(client, req)
+    const quote = plan && money && written.text.trim()
+      ? await renderAutoQuote(db, org, conv, plan, money).catch((err) => {
+        console.warn('[reply] dibujar presupuesto', org.id, errText(err))
+        return null
+      })
+      : null
+    return json({ text: written.text, model: written.model, ...(quote ? { media: quote.media, quote_id: quote.id } : {}) })
   } catch (err) {
     throw aiFailure(org.id, err)
   }

@@ -41,6 +41,10 @@ export const qk = {
   automations: (org: string) => ['org', org, 'automations'] as const,
   secrets: (org: string) => ['org', org, 'secrets'] as const,
   apiKeys: (org: string) => ['org', org, 'api-keys'] as const,
+  appointments: (org: string) => ['org', org, 'appointments'] as const,
+  calendarFeeds: (org: string) => ['org', org, 'calendar-feeds'] as const,
+  appraisals: (org: string) => ['org', org, 'appraisals'] as const,
+  quotes: (org: string) => ['org', org, 'quotes'] as const,
 }
 
 /** Tira el error de PostgREST o devuelve los datos. */
@@ -254,6 +258,9 @@ export function useRealtimeBridge() {
         later('conv', [[...qk.conversations(orgId)], [...qk.pending(orgId)]], 150))
       .on('postgres_changes', { event: '*', schema: 'fonos', table: 'follow_ups', filter }, () =>
         later('toques', [[...qk.followUps(orgId)], [...qk.followUpStats(orgId)]], 200))
+      // Un cliente que elige o confirma su turno desde WhatsApp aparece solo en la agenda.
+      .on('postgres_changes', { event: '*', schema: 'fonos', table: 'appointments', filter }, () =>
+        later('turnos', [[...qk.appointments(orgId)]], 200))
       .on('postgres_changes', { event: '*', schema: 'fonos', table: 'stock_items', filter }, () =>
         later('stock', [[...qk.stock(orgId)], [...qk.dashboard(orgId)], [...qk.suppliers(orgId)]]))
       .on('postgres_changes', { event: '*', schema: 'fonos', table: 'sales', filter }, () =>

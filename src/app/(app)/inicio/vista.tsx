@@ -7,7 +7,7 @@
 import { useMemo } from 'react'
 import Link from 'next/link'
 import {
-  ArrowRight, ArrowUpRight, CaretRight, ChatsCircle, ClipboardText, ClockCountdown, DeviceMobile, Handshake, Lightning, Plus, Storefront, TrendDown, TrendUp,
+  ArrowRight, ArrowUpRight, CalendarBlank, CaretRight, ChatsCircle, ClipboardText, ClockCountdown, Handshake, Lightning, Plus, Storefront, TrendDown, TrendUp,
 } from '@phosphor-icons/react'
 import { useOrg, useSession } from '@/lib/app/providers'
 import { minutosEsperando, tonoDeEspera, ultimaFraseDelCliente } from '@/lib/chats/pending'
@@ -21,6 +21,7 @@ import { fxModeLabel } from '@/components/ajustes/labels'
 import { AnimatedNumber, Avatar } from '@/components/ui/bits'
 import { Bars, Sparkline, SplitBar } from '@/components/ui/charts'
 import { Section } from '@/components/ui/list'
+import { HoyCard } from '@/components/agenda/hoy'
 import { Screen } from '@/components/shell/screen'
 
 const DIA = new Intl.DateTimeFormat('es-AR', { weekday: 'long', day: 'numeric', month: 'long' })
@@ -153,8 +154,10 @@ export default function InicioPage() {
           <QuickAction href="/vender" icon={<Storefront size={22} weight="fill" />} label="Vender" color="blue" />
           <QuickAction href="/chats?v=responder" icon={<Lightning size={22} weight="fill" />} label="Responder" color="green" badge={waiting.length + touches.length} />
           <QuickAction href="/proveedores" icon={<ClipboardText size={22} weight="fill" />} label="Precios" color="orange" />
-          <QuickAction href="/stock" icon={<DeviceMobile size={22} weight="fill" />} label="Stock" color="indigo" />
+          <QuickAction href="/agenda" icon={<CalendarBlank size={22} weight="fill" />} label="Agenda" color="red" />
         </div>
+
+        <HoyCard />
 
         <div className="grid gap-4 lg:grid-cols-2 lg:gap-5">
           {/* Te están esperando */}

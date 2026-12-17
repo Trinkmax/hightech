@@ -1,7 +1,10 @@
 // Los tipos de las filas de `fonos` que usa la app (ver supabase/migrations).
 
 import type { FollowUpSettings } from '@/lib/chats/followups'
+import type { AgendaSettings } from '@/lib/domain/agenda'
 import type { PricingSettings } from '@/lib/domain/pricing'
+import type { QuoteDraft, QuoteSettings } from '@/lib/domain/presupuesto'
+import type { TradeAnswers, TradeInSettings } from '@/lib/domain/tasacion'
 
 export type Role = 'owner' | 'admin' | 'seller'
 export type Currency = 'ARS' | 'USD' | 'USDT'
@@ -47,6 +50,9 @@ export interface OrgSettings {
   business?: BusinessSettings
   ai?: AiSettings
   followups?: FollowUpSettings
+  agenda?: AgendaSettings
+  tradein?: TradeInSettings
+  quotes?: QuoteSettings
 }
 
 export interface Org {
@@ -544,4 +550,90 @@ export interface Dashboard {
     occurred_at: string
     seller_name: string | null
   }[]
+}
+
+/** Un turno para pasar por el local (ver migración 21 y src/lib/domain/agenda.ts). */
+export interface Appointment {
+  id: string
+  org_id: string
+  contact_id: string | null
+  conversation_id: string | null
+  service: string
+  title: string | null
+  product: string | null
+  customer_name: string | null
+  customer_phone: string | null
+  starts_at: string
+  ends_at: string
+  status: 'pending' | 'confirmed' | 'done' | 'no_show' | 'cancelled'
+  source: 'staff' | 'customer' | 'ai'
+  hold_until: string | null
+  customer_confirmed_at: string | null
+  notified_at: string | null
+  reminded_day_at: string | null
+  reminded_hours_at: string | null
+  reminder_note: string | null
+  notes: string | null
+  assigned_to: string | null
+  cancel_reason: string | null
+  created_by: string | null
+  created_at: string
+  updated_at: string
+  contact?: Contact | null
+}
+
+/** Un enlace para suscribir el calendario de Apple. El enlace en sí no se guarda. */
+export interface CalendarFeed {
+  id: string
+  org_id: string
+  user_id: string | null
+  label: string | null
+  hint: string | null
+  last_used_at: string | null
+  revoked_at: string | null
+  created_at: string
+}
+
+/** Lo que se tasó de un usado. */
+export interface AppraisalRow {
+  id: string
+  org_id: string
+  contact_id: string | null
+  conversation_id: string | null
+  category: string
+  model: string
+  storage: string | null
+  color: string | null
+  battery: number | null
+  answers: TradeAnswers & { grade?: string; steps?: { label: string; usd: number }[] }
+  base_usd: number
+  offer_usd: number
+  grade: string | null
+  status: 'draft' | 'sent' | 'accepted' | 'declined'
+  created_by: string | null
+  created_at: string
+}
+
+/** Un presupuesto que salió como imagen. */
+export interface QuoteRow {
+  id: string
+  org_id: string
+  number: number
+  contact_id: string | null
+  conversation_id: string | null
+  message_id: string | null
+  customer_name: string | null
+  items: QuoteDraft['items']
+  trade_in: QuoteDraft['tradeIn']
+  discount_usd: number
+  total_usd: number
+  fx_rate: number | null
+  total_ars: number | null
+  template: string
+  options: Record<string, unknown>
+  valid_until: string | null
+  status: 'draft' | 'sent' | 'accepted' | 'cancelled'
+  created_by: string | null
+  created_at: string
+  updated_at: string
 }

@@ -2,6 +2,7 @@
 // Los datos del modo demo (/demo): la misma casa de iPhone de ejemplo que carga
 // fonos.seed_demo en la base, pero armada en memoria.
 
+import { addDays, dayKey, zoned } from '@/lib/domain/agenda'
 import { csvToText, parsePriceList } from '@/lib/domain/price-list-parser'
 import { DEMO_LISTS, DEMO_UNKNOWN } from './list-texts'
 
@@ -17,6 +18,7 @@ export interface DemoDb {
   supplier_ledger: Row[]; supplier_settlements: Row[]; purchase_orders: Row[]; purchase_order_items: Row[]
   channels: Row[]; conversations: Row[]; messages: Row[]; tags: Row[]; conversation_tags: Row[]; quick_replies: Row[]
   automations: Row[]; follow_ups: Row[]; loose_lists: Row[]; ai_drafts: Row[]; api_keys: Row[]
+  appointments: Row[]; calendar_feeds: Row[]; appraisals: Row[]; quotes: Row[]
 }
 
 let counter = 0
@@ -52,6 +54,7 @@ export function buildDemoDb(): DemoDb {
     price_list_items: [], stock_items: [], payment_plans: [], promotions: [], sales: [], sale_items: [], sale_payments: [],
     supplier_ledger: [], supplier_settlements: [], purchase_orders: [], purchase_order_items: [], channels: [], conversations: [],
     messages: [], tags: [], conversation_tags: [], quick_replies: [], automations: [], follow_ups: [], loose_lists: [], ai_drafts: [], api_keys: [],
+    appointments: [], calendar_feeds: [], appraisals: [], quotes: [],
   }
 
   // Dólar: 14 días hábiles con varias lecturas (el de hoy sube durante el día).
@@ -357,6 +360,65 @@ export function buildDemoDb(): DemoDb {
       reason: status === 'won' ? 'Compró' : status === 'replied' ? 'Contestó' : 'Sin respuesta', ended_at: ago(when - 2 * H), created_at: ago(when + 5 * H), updated_at: ago(when - 2 * H),
       ...(status === 'won' ? { usd: i === 1 ? 985 : 855 } : {}),
     })
+  })
+
+  // Turnos: los de hoy (lo que ya pasó, vino o no vino) y los de la semana.
+  const TZ = 'America/Argentina/Cordoba'
+  const today = dayKey(Date.now(), TZ)
+  const who = (name: string) => {
+    const ct = db.contacts.find((c) => c.name === name)
+    const cv = ct && db.conversations.find((c) => c.contact_id === ct.id)
+    return { contact_id: ct?.id ?? null, conversation_id: cv?.id ?? null }
+  }
+  // Los días del local (de lunes a sábado): el domingo cerrado no lleva turnos.
+  const openDay = (offset: number) => {
+    let d = today
+    let left = Math.abs(offset)
+    const step = offset < 0 ? -1 : 1
+    while (new Date(zoned(d, '12:00', TZ)).getUTCDay() === 0) d = addDays(d, 1)
+    while (left > 0) {
+      d = addDays(d, step)
+      if (new Date(zoned(d, '12:00', TZ)).getUTCDay() !== 0) left -= 1
+    }
+    return d
+  }
+  const turno = (dayOffset: number, hhmm: string, minutes: number, service: string, extra: Row) => {
+    const start = zoned(openDay(dayOffset), hhmm, TZ)
+    const past = start < Date.now()
+    db.appointments.push({
+      id: id('tu'), org_id: org, service, title: null, product: null, customer_name: null, customer_phone: null,
+      starts_at: new Date(start).toISOString(), ends_at: new Date(start + minutes * MIN).toISOString(),
+      status: past ? 'done' : 'confirmed', source: 'staff', hold_until: null, customer_confirmed_at: null, notified_at: ago(2 * D),
+      reminded_day_at: null, reminded_hours_at: null, reminder_claimed_at: null, reminder_note: null, notes: null, assigned_to: null,
+      cancel_reason: null, created_by: DEMO_USER_ID, created_at: ago(3 * D), updated_at: ago(3 * D), contact_id: null, conversation_id: null,
+      ...extra,
+    })
+  }
+  turno(0, '11:00', 20, 'retiro', { ...who('Sofía Bustos'), product: 'iPhone 16 128GB Negro', customer_confirmed_at: ago(26 * H) })
+  turno(0, '12:30', 30, 'tecnico', { customer_name: 'Rubén Oviedo', customer_phone: '+5493515551299', product: 'iPhone 12: no carga', status: Date.now() > zoned(today, '12:30', TZ) ? 'no_show' : 'confirmed' })
+  turno(0, '16:00', 30, 'canje', { ...who('Martina Roldán'), product: 'iPhone 17 Pro 256GB · entrega su 13', customer_confirmed_at: ago(5 * H), reminded_day_at: ago(20 * H) })
+  turno(0, '17:30', 20, 'retiro', { ...who('Agustina Ledesma'), product: 'iPhone 16 Pro 256GB Desierto', source: 'customer', customer_confirmed_at: ago(3 * MIN) })
+  turno(0, '19:00', 30, 'tecnico', { ...who('Tomás Villalba'), product: 'Revisar carga y cable', notes: 'Trae la caja y el cable original.' })
+  turno(1, '10:30', 30, 'visita', { ...who('Lautaro Méndez'), product: 'iPhone 15 128GB en cuotas', status: 'pending', source: 'customer', hold_until: new Date(Date.now() + 12 * MIN).toISOString(), notified_at: null })
+  turno(1, '15:00', 20, 'visita', { ...who('Camila Ferreyra'), product: 'AirPods Pro 2' })
+  turno(1, '18:00', 30, 'visita', { ...who('Rocío Maldonado'), product: 'iPhone 16 Pro 256GB', customer_confirmed_at: ago(40 * MIN) })
+  turno(2, '11:30', 20, 'retiro', { ...who('Nicolás Ávila'), product: 'iPhone 17 Pro Max 256GB Plata (reservado)', customer_confirmed_at: ago(20 * H), notes: 'Dejó seña de USD 100.' })
+  turno(3, '17:00', 30, 'canje', { ...who('Joaquín Peralta'), product: 'iPhone 17 256GB · entrega su 14' })
+  turno(-1, '18:30', 30, 'visita', { ...who('Franco Luna'), product: 'Usados hasta USD 500', status: 'no_show' })
+
+  // Una tasación y un presupuesto que ya salieron.
+  const marti = who('Martina Roldán')
+  db.appraisals.push({
+    id: id('ta'), org_id: org, ...marti, category: 'iphone', model: 'iPhone 13', storage: '128GB', color: 'Medianoche', battery: 87,
+    answers: { pantalla: 'detalles', tapa: 'impecable', marco: 'detalles', bateria: 87, biometria: 'anda', camaras: 'anda', extras: ['caja'] },
+    base_usd: 330, offer_usd: 305, grade: 'A', status: 'sent', created_by: DEMO_USER_ID, created_at: ago(65 * MIN),
+  })
+  db.quotes.push({
+    id: id('pr'), org_id: org, number: 1, ...marti, message_id: null, customer_name: 'Martina Roldán',
+    items: [{ key: 'q1', title: 'iPhone 17 Pro 256GB', detail: 'Azul profundo · Sellado', category: 'iphone', model: 'iPhone 17 Pro', color: 'Azul profundo', condition: 'new', qty: 1, unitUsd: 1310, variantKey: 'iphone-17-pro-256' }],
+    trade_in: { title: 'iPhone 13 128GB', detail: 'Batería 87 % · Muy bueno', valueUsd: 305, model: 'iPhone 13', category: 'iphone', color: 'Medianoche' },
+    discount_usd: 0, total_usd: 1005, fx_rate: FX, total_ars: Math.round((1005 * FX) / 100) * 100, template: 'keynote', options: {},
+    valid_until: new Date(Date.now() + 23 * H).toISOString(), status: 'sent', created_by: DEMO_USER_ID, created_at: ago(60 * MIN), updated_at: ago(60 * MIN),
   })
 
   return db

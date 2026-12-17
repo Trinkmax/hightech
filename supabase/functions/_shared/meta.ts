@@ -335,6 +335,12 @@ export interface DeliverParams {
   media?: OutgoingMedia | null
   /** Arma los pedidos a Meta. Va por parámetro para que quien sólo manda texto no cargue lo de los adjuntos. */
   build: PayloadBuilder
+  /**
+   * Sin adjunto: el tipo de la fila («interactive» para botones y listas; si no, «text»)
+   * y su media_meta (los botones, para que el chat los muestre como le llegaron al cliente).
+   */
+  type?: 'text' | 'interactive'
+  meta?: Record<string, unknown> | null
   sender: 'user' | 'ai' | 'automation'
   sentBy?: string | null
   replyToId?: string | null
@@ -362,6 +368,8 @@ type Row = Record<string, unknown>
 
 const MESSAGE_COLUMNS =
   'id, org_id, conversation_id, direction, type, body, media_url, media_mime, media_meta, status, external_id, reply_to_id, sender, sent_by, error, created_at'
+
+const MEDIA_TYPES = new Set(['image', 'video', 'audio', 'document'])
 
 const NOT_CONNECTED = 'El canal no está conectado a Meta: no se pudo enviar. Revisalo en Ajustes.'
 const NO_ADDRESS: Record<Platform, string> = {
@@ -502,7 +510,8 @@ export async function deliver(db: Db, conv: ConversationRef, p: DeliverParams): 
   try {
     // Se manda lo que dice la fila: en un reintento, lo mismo que muestra la burbuja.
     const out: Outgoing = { body: typeof row.body === 'string' ? row.body : null }
-    if (row.type !== 'text') {
+    // Sólo una foto, un video, un audio o un documento llevan archivo (los botones van en el builder).
+    if (MEDIA_TYPES.has(String(row.type))) {
       const ref = String(row.media_url ?? '')
       // En un reintento la ruta sale de la fila, y la fila la pudo haber escrito
       // cualquier miembro: se revisa igual que la que manda la app antes de firmarla.
@@ -584,9 +593,11 @@ async function insertMessage(
       org_id: conv.org_id,
       conversation_id: conv.id,
       direction: 'outbound',
-      type: p.media ? p.media.kind : 'text',
+      type: p.media ? p.media.kind : (p.type ?? 'text'),
       body: p.body,
-      ...(p.media ? { media_url: `${MEDIA_BUCKET}/${p.media.path}`, media_mime: p.media.mime, media_meta: p.media.meta } : {}),
+      ...(p.media
+        ? { media_url: `${MEDIA_BUCKET}/${p.media.path}`, media_mime: p.media.mime, media_meta: p.media.meta }
+        : p.meta ? { media_meta: p.meta } : {}),
       sender: p.sender,
       sent_by: p.sentBy ?? null,
       reply_to_id: p.replyToId ?? null,

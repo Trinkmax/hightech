@@ -6,11 +6,12 @@
 
 import { useMemo, useState } from 'react'
 import {
-  ArrowsLeftRight, CheckCircle, Copy, CreditCard, DeviceMobile, Percent, Plus, Tag as TagIcon, Trash, User, WhatsappLogo, X,
+  ArrowsLeftRight, CaretRight, CheckCircle, Copy, CreditCard, DeviceMobile, Percent, Plus, Receipt, Scales, Tag as TagIcon, Trash, User, WhatsappLogo, X,
 } from '@phosphor-icons/react'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { useOrg } from '@/lib/app/providers'
+import { openTool } from '@/lib/app/tools'
 import { useContacts } from '@/lib/data/business'
 import { qk, useAccounts, useFxRate, usePlans, usePromos } from '@/lib/data/core'
 import type { AccountBalance } from '@/lib/db/types'
@@ -250,7 +251,24 @@ function TradeInSheet({ open, onOpenChange }: { open: boolean; onOpenChange: (o:
       }
     >
       <div className="space-y-3 pb-2">
-        <Field label="Modelo"><Input value={f.model} onChange={set('model')} placeholder="iPhone 13" autoFocus /></Field>
+        <button
+          type="button"
+          onClick={() => {
+            onOpenChange(false)
+            haptic('tick')
+            // La calculadora suma el equipo al ticket al terminar («Usar en esta venta»).
+            setTimeout(() => openTool({ kind: 'tasar', forSale: true }), 120)
+          }}
+          className="pressable flex w-full items-center gap-3 rounded-[18px] bg-[color-mix(in_srgb,var(--teal)_12%,transparent)] p-3 text-left"
+        >
+          <span className="grid size-10 shrink-0 place-items-center rounded-[12px] bg-sys-teal text-white"><Scales size={20} weight="fill" /></span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[15.5px] font-semibold lg:text-[14px]">Tasarlo con la calculadora</span>
+            <span className="block text-[13px] leading-[17px] text-ink-2 lg:text-[12px]">Pantalla, batería y detalles: te da el precio justo</span>
+          </span>
+          <CaretRight size={16} weight="bold" className="shrink-0 text-ink-3" />
+        </button>
+        <Field label="Modelo"><Input value={f.model} onChange={set('model')} placeholder="iPhone 13" /></Field>
         <div className="grid grid-cols-3 gap-2">
           <Field label="Capacidad"><Input value={f.storage} onChange={set('storage')} placeholder="128GB" /></Field>
           <Field label="Color"><Input value={f.color} onChange={set('color')} placeholder="Negro" /></Field>
@@ -403,6 +421,30 @@ export function Ticket({ onDone, className }: { onDone: (d: SaleDone) => void; c
           ))}
         </ul>
         {editing && <button type="button" onClick={() => setEditing(null)} className="mx-auto block text-[13px] font-medium text-tint">Listo con el precio</button>}
+        {/* Lo mismo, como imagen para mandar: antes de cobrar, el cliente suele pedir «pasámelo». */}
+        <button
+          type="button"
+          onClick={() => {
+            haptic('tick')
+            openTool({
+              kind: 'presupuesto',
+              contactId: state.customer.contactId,
+              conversationId: state.conversationId,
+              name: state.customer.name || null,
+              draft: {
+                mode: 'total',
+                items: state.lines.map((l) => ({
+                  key: l.key, title: l.title, category: l.category, model: l.title, condition: l.condition, qty: l.qty, unitUsd: l.unitPrice, detail: null,
+                })),
+                tradeIn: state.tradeIns[0] ? { title: state.tradeIns[0].title, valueUsd: state.tradeIns.reduce((a, x) => a + x.valueUsd, 0), model: state.tradeIns[0].model, color: state.tradeIns[0].color } : null,
+                discountUsd: t.discount,
+              },
+            })
+          }}
+          className="pressable mx-auto flex items-center gap-1.5 text-[14px] font-semibold text-tint lg:text-[13px]"
+        >
+          <Receipt size={15} weight="bold" /> Pasarlo como presupuesto
+        </button>
 
         {/* Totales */}
         <div className="card overflow-hidden px-4 py-3">

@@ -8,12 +8,15 @@
 //  3. Chat de un proveedor → ¿es una lista de precios? Se interpreta y se guarda.
 //     En el chat donde la gente del local REENVÍA listas de varios proveedores
 //     (reads_lists) se deduce de quién es; si no se puede, se pregunta por ahí mismo.
-//  4. Chat de un cliente → automatizaciones, y con IA activada: etiquetas,
-//     intención y (en modo automático) la respuesta. Si pide hablar con una
-//     persona, la IA no contesta: ese chat queda esperando al equipo.
+//  4. Chat de un cliente → si tocó un botón de un turno (confirmar, elegir un
+//     horario, cambiarlo), lo atiende fonos-agenda y nada más. Si no:
+//     automatizaciones, los horarios libres si pide un turno (cuando el local lo
+//     prendió) y, con IA activada: etiquetas, intención y (en modo automático) la
+//     respuesta. Si pide hablar con una persona, la IA no contesta: ese chat
+//     queda esperando al equipo.
 //
 // Lo pesado se le pide a otra función con un pedido interno firmado: la IA a
-// fonos-ai y leer listas a fonos-ingest. Así ésta no carga el SDK de Anthropic,
+// fonos-ai, leer listas a fonos-ingest y los turnos a fonos-agenda. Así ésta no carga el SDK de Anthropic,
 // los prompts, el catálogo ni el intérprete, y arranca rápido aunque Meta mande
 // muchos eventos juntos.
 // =============================================================================
@@ -24,6 +27,7 @@ import { callInternal } from '../_shared/internal.ts'
 import {
   type ChannelRef,
   type ConversationRef,
+  deliver,
   deliverText,
   type DownloadedMedia,
   downloadMetaUrl,
@@ -32,7 +36,9 @@ import {
   MAX_TEXT,
   MEDIA_BUCKET,
   pathSegment,
+  signMedia,
 } from '../_shared/meta.ts'
+import { buttonWord, messagePayloads, replyIdOf } from '../_shared/meta-payload.ts'
 import type { Echo, Inbound } from './payload.ts'
 
 export interface AfterContext {
@@ -371,6 +377,37 @@ async function handOver(db: Db, ctx: AfterContext): Promise<void> {
   if (error) throw new Error(`conversations: ${errText(error)}`)
 }
 
+// ── Turnos ───────────────────────────────────────────────────────────────────
+
+/**
+ * ¿Tocó un botón de un turno? El id viaja en el botón o en la fila de la lista
+ * («turno:ok:<id>», «turno:pick:<hora>:<servicio>»…). Un botón de plantilla
+ * mandado sin datos devuelve sólo su texto («Confirmo»): ése se pasa como palabra.
+ */
+export function turnoReply(inbound: Pick<Inbound, 'type' | 'meta'>): string | null {
+  const id = replyIdOf(inbound.meta)
+  if (!id) return null
+  if (id.startsWith('turno:')) return id
+  const word = inbound.type === 'interactive' && typeof inbound.meta?.payload === 'string' ? buttonWord(id) : null
+  return word ? `turno:word:${word}` : null
+}
+
+const TURNO_WORDS = /\b(?:turno|turnos|cita|agendar|agendame|agendarme|reservar|reservame|reservarme)\b/
+const TURNO_ASK = /\?|\b(?:quiero|queria|quisiera|necesito|puedo|podes|podria|podrias|tenes|tienen|hay|dame|dar|sacar|pedir|reservar|reservame|reservarme|agendar|agendame|agendarme|coordinar)\b/
+const TURNO_NOT = /\bno\s+(?:quiero|necesito|hace falta)\b[^.?!\n]{0,20}\b(?:turno|cita)\b/
+
+/** ¿Pide un turno? («¿tenés turno mañana?», «quiero agendar para ver el 17»). */
+export function wantsTurno(text: string | null): boolean {
+  const t = fold(text ?? '')
+  return TURNO_WORDS.test(t) && TURNO_ASK.test(t) && !TURNO_NOT.test(t)
+}
+
+interface AgendaFlags {
+  enabled?: boolean
+  auto_offer?: boolean
+  customer_booking?: string
+}
+
 async function customerFlow(db: Db, ctx: AfterContext): Promise<void> {
   const { orgId, conversationId } = ctx
   const [org, convRes] = await Promise.all([
@@ -380,6 +417,23 @@ async function customerFlow(db: Db, ctx: AfterContext): Promise<void> {
   const conv = convRes.data as ConversationRow | null
   // Se vuelve a mirar el tipo: nunca se le contesta sola a un proveedor.
   if (!org || !conv || conv.kind !== 'customer') return
+
+  // Un botón de un turno lo atiende fonos-agenda, y ahí termina: un «Confirmo» no
+  // dispara automatizaciones ni lo contesta la IA (aunque fonos-agenda falle).
+  const turno = turnoReply(ctx.inbound)
+  if (turno) {
+    let handled = false
+    await step('turno', ctx, async () => {
+      const res = await callInternal<{ handled?: boolean }>(
+        'fonos-agenda/internal',
+        { action: 'reply', org_id: orgId, conversation_id: conversationId, message_id: ctx.messageId, reply: turno },
+        60_000,
+      )
+      handled = res.handled === true
+    })
+    // Un botón con su id es de un turno siempre; una palabra suelta sólo si había un turno al que se refiere.
+    if (handled || !turno.startsWith('turno:word:')) return
+  }
 
   const ai = org.settings.ai ?? {}
   // «off» en la conversación apaga TODA la IA para ese chat.
@@ -395,6 +449,15 @@ async function customerFlow(db: Db, ctx: AfterContext): Promise<void> {
   await step('automatizaciones', ctx, async () => {
     replied = await runAutomations(db, ctx, org, conv, hasAi)
   })
+
+  // Pide un turno y el local quiere que se le ofrezcan los horarios solos.
+  const agenda = (org.settings as { agenda?: AgendaFlags }).agenda
+  if (!replied && agenda?.auto_offer === true && agenda.enabled !== false && agenda.customer_booking !== 'off' && ctx.inbound.type === 'text' && wantsTurno(ctx.inbound.body)) {
+    await step('ofrecer turnos', ctx, async () => {
+      const res = await callInternal<{ sent?: boolean }>('fonos-agenda/internal', { action: 'offer', org_id: orgId, conversation_id: conversationId }, 30_000)
+      replied = res.sent === true
+    })
+  }
 
   if (!(await hasAi())) return
   const jobs: Promise<void>[] = []
@@ -516,15 +579,42 @@ async function classifyLater(db: Db, ctx: AfterContext): Promise<void> {
   await askAi(ctx, 'classify', { conversation_id: ctx.conversationId }, 60_000)
 }
 
+/**
+ * La imagen del presupuesto que armó Tex (fonos-ai ya la dejó en el bucket):
+ * sólo si está en la carpeta de presupuestos de ESTA organización.
+ */
+function quoteMedia(v: unknown, orgId: string): { path: string; mime: string; kind: string; meta: Record<string, unknown> | null } | null {
+  if (!v || typeof v !== 'object') return null
+  const m = v as Record<string, unknown>
+  const path = typeof m.path === 'string' ? m.path : ''
+  if (!/^[0-9a-f-]{36}\/presupuestos\/[0-9a-f-]{36}\.png$/.test(path) || !path.startsWith(`${orgId}/`)) return null
+  return { path, mime: 'image/png', kind: 'image', meta: m.meta && typeof m.meta === 'object' ? (m.meta as Record<string, unknown>) : null }
+}
+
 /** Pide la respuesta (el mismo prompt de los borradores) y la manda. Devuelve si salió. */
 async function aiReply(db: Db, conv: ConversationRow, ctx: AfterContext, waitMs: number): Promise<boolean> {
   if (waitMs) await sleep(waitMs)
   // Si después llegó otro mensaje, lo contesta su propio turno; si ya contestó alguien, no hace falta.
   if ((await latestMessageId(db, ctx, false)) !== ctx.messageId) return false
-  const reply = String((await askAi<{ text?: unknown }>(ctx, 'reply', { conversation_id: ctx.conversationId }, 90_000)).text ?? '').trim()
-  if (!reply) return false
+  const res = await askAi<{ text?: unknown; media?: unknown; quote_id?: unknown }>(ctx, 'reply', { conversation_id: ctx.conversationId }, 90_000)
+  const reply = String(res.text ?? '').trim()
+  const quoteId = isUuid(res.quote_id) ? res.quote_id : null
   // Escribir lleva unos segundos: se vuelve a mirar antes de mandar.
-  if ((await latestMessageId(db, ctx, false)) !== ctx.messageId) return false
-  const sent = await deliverText(db, conv, { body: reply.slice(0, MAX_TEXT[conv.platform]), sender: 'ai', allowSimulated: false })
+  if (!reply || (await latestMessageId(db, ctx, false)) !== ctx.messageId) {
+    // El presupuesto que se armó para esta respuesta ya no sale: queda anulado.
+    if (quoteId) await db.from('quotes').update({ status: 'cancelled' }).eq('id', quoteId).eq('org_id', conv.org_id)
+    return false
+  }
+  const body = reply.slice(0, MAX_TEXT[conv.platform])
+  // Si Tex armó el presupuesto, va la imagen (la plantilla del local) con la respuesta de epígrafe.
+  const media = quoteMedia(res.media, conv.org_id)
+  const link = media ? await signMedia(db, media.path) : null
+  const sent = media && link
+    ? await deliver(db, conv, { body, media: { ...media, link }, build: messagePayloads, sender: 'ai', allowSimulated: false })
+    : await deliverText(db, conv, { body, sender: 'ai', allowSimulated: false })
+  if (quoteId) {
+    const done = media && link && sent.ok && typeof sent.row?.id === 'string'
+    await db.from('quotes').update(done ? { message_id: sent.row!.id } : { status: 'cancelled' }).eq('id', quoteId).eq('org_id', conv.org_id)
+  }
   return sent.ok
 }

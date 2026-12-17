@@ -12,6 +12,7 @@ import { Segmented, Switch } from '@/components/ui/controls'
 import { Field, Select, Textarea } from '@/components/ui/field'
 import { Row } from '@/components/ui/list'
 import { Sheet } from '@/components/ui/sheet'
+import { TexSays } from '@/components/tex/tex'
 import { useSettingsForm } from './forms'
 import { AI_MODEL_CHAT, AI_MODEL_PARSE, AI_MODELS, AI_TONES, ANTHROPIC_KEYS_URL } from './labels'
 import { Fields, Group, Labeled, Note, ReadOnlyNote, SaveButton, SecretField, Wrap, type SectionProps } from './parts'
@@ -103,13 +104,17 @@ export function IaSheet({ open, onOpenChange }: SectionProps) {
     <Sheet
       open={open}
       onOpenChange={form.onSheetChange}
-      title="Inteligencia artificial"
+      title="Tex · Inteligencia artificial"
       tall
       footer={isAdmin ? <SaveButton form={form.formId} busy={form.busy} disabled={!form.canSave} /> : undefined}
     >
       <form id={form.formId} onSubmit={form.submit} className="pt-1 pb-4">
         <Fields locked={!isAdmin}>
           {!isAdmin && <ReadOnlyNote />}
+
+          <TexSays pose="soporte" size={70}>
+            <span className="font-semibold">Soy Tex, el asistente de studiOS.</span> Leo tus precios y tus cuotas del día, te dejo las respuestas escritas, ordeno los chats y te ayudo a tasar, presupuestar y agendar. Vos decidís qué sale.
+          </TexSays>
 
           <Group footer={d.enabled ? undefined : 'Apagada, fonOS no redacta respuestas ni etiqueta chats. Todo lo demás sigue igual.'}>
             <Row

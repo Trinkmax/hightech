@@ -6,8 +6,8 @@
 
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
-  ArrowBendUpRight, ArrowDown, CaretLeft, Check, CurrencyDollar, DotsThree, File as FileIcon, Image as ImageIcon, Lightning, Microphone,
-  Paperclip, PaperPlaneRight, Plus, SidebarSimple, Sparkle, Tag as TagIcon, Truck, VideoCamera, X,
+  ArrowBendUpRight, ArrowDown, CalendarPlus, CaretLeft, Check, CurrencyDollar, DotsThree, File as FileIcon, Image as ImageIcon, Lightning, Microphone,
+  Paperclip, PaperPlaneRight, Plus, Receipt, Scales, SidebarSimple, Sparkle, Tag as TagIcon, Truck, VideoCamera, X,
 } from '@phosphor-icons/react'
 import Link from 'next/link'
 import { toast } from 'sonner'
@@ -20,6 +20,8 @@ import { findInCatalog, type CatalogEntry } from '@/lib/domain/catalog'
 import { installmentQuote, usdToArs } from '@/lib/domain/pricing'
 import { suggestReply } from '@/lib/domain/quick-draft'
 import { useNow } from '@/lib/app/now'
+import { openTool } from '@/lib/app/tools'
+import { detectTradeIn } from '@/lib/domain/tasacion'
 import { haptic } from '@/lib/haptics'
 import { cn, dayKey, dayLabel, firstName, hora, matches, num } from '@/lib/utils'
 import { Avatar, Menu, MenuItem, MenuLabel, MenuSeparator } from '@/components/ui/bits'
@@ -27,6 +29,8 @@ import { GlassButton, Spinner } from '@/components/ui/button'
 import { Pill } from '@/components/ui/controls'
 import { SearchField } from '@/components/ui/field'
 import { Sheet } from '@/components/ui/sheet'
+import { TexFace } from '@/components/tex/tex'
+import { InteractiveButtons, ToolChips, TurnoBanner } from './herramientas'
 import { Attachment, isPlaceholderBody } from './media'
 import { nameOf, Reenviado, subtitleOf, Ticks, WaText } from './piezas'
 import { SeguimientoChip } from './seguimiento'
@@ -76,12 +80,13 @@ const Bubble = memo(function Bubble({ m, tail, stuck, onRetry }: { m: Message; t
             </button>
           )}
           <span className={cn('wa-meta', out ? 'wa-meta-out' : 'wa-meta-in')}>
-            {m.sender === 'ai' && <Sparkle size={11} weight="fill" aria-label="Respondió la IA" />}
+            {m.sender === 'ai' && <TexFace size={10} label="Respondió Tex" />}
             {m.sender === 'automation' && <Lightning size={11} weight="fill" aria-label="Respuesta automática" />}
             {h}
             {out && <Ticks status={failed ? 'failed' : m.status} />}
           </span>
         </div>
+        <InteractiveButtons meta={m.media_meta} />
       </div>
       {failed && (
         <button type="button" onClick={() => onRetry(m)} className="mt-1 mr-1 text-right text-[12.5px] leading-4 text-sys-red">
@@ -93,11 +98,16 @@ const Bubble = memo(function Bubble({ m, tail, stuck, onRetry }: { m: Message; t
 })
 
 // ── El compositor ────────────────────────────────────────────────────────────
+/** A quién apuntan las herramientas abiertas desde este chat. */
+const target = (c: Conversation) => ({ conversationId: c.id, contactId: c.contact_id, name: c.contact?.name ?? nameOf(c), phone: c.contact?.phone ?? null })
+
 function Composer({
-  conversation, now, onSend, dropTarget, top, suggestion, onAskAi, aiBusy, onDismissSuggestion, onResize,
+  conversation, now, onSend, dropTarget, top, suggestion, onAskAi, aiBusy, onDismissSuggestion, onResize, recentTexts,
 }: {
   conversation: Conversation
   now: number
+  /** Lo último que escribió el cliente (para que la tasación arranque con lo que dijo). */
+  recentTexts: string[]
   /** Avisa su alto: la lista de mensajes deja ese lugar libre abajo. */
   onResize: (height: number) => void
   onSend: (text: string, media?: OutgoingMedia) => void
@@ -263,8 +273,8 @@ function Composer({
         {suggestion && !text && !attachment && slash === null && (
           <div className="glass glass-thick flex items-start gap-2.5 rounded-[22px] py-2.5 pr-2 pl-3.5 animate-rise">
             <button type="button" onClick={() => use(suggestion.text)} className="min-w-0 flex-1 text-left">
-              <span className="flex items-center gap-1 text-[12px] leading-4 font-semibold text-wa-accent">
-                <Sparkle size={12} weight="fill" /> {suggestion.origin === 'ia' ? 'Sugerencia de la IA' : 'Respuesta sugerida'}
+              <span className="flex items-center gap-1.5 text-[12px] leading-4 font-semibold text-wa-accent">
+                <TexFace size={13} talking={aiBusy} /> {aiBusy ? 'Tex está escribiendo…' : suggestion.origin === 'ia' ? 'Tex sugiere' : 'Respuesta sugerida'}
               </span>
               <span className="mt-0.5 line-clamp-3 block text-[14.5px] leading-[19px] text-ink">{suggestion.text}</span>
             </button>
@@ -353,7 +363,16 @@ function Composer({
             <MenuSeparator />
             <MenuItem icon={<Lightning size={17} />} onSelect={() => setSheet('rapidas')}>Respuestas rápidas</MenuItem>
             <MenuItem icon={<CurrencyDollar size={17} />} onSelect={() => setSheet('precio')}>Pasar un precio</MenuItem>
-            <MenuItem icon={<Sparkle size={17} />} onSelect={onAskAi}>Sugerir con IA</MenuItem>
+            {conversation.kind === 'customer' && (
+              <>
+                <MenuSeparator />
+                <MenuItem icon={<Receipt size={17} />} onSelect={() => openTool({ kind: 'presupuesto', ...target(conversation), texts: recentTexts })}>Armar presupuesto</MenuItem>
+                <MenuItem icon={<Scales size={17} />} onSelect={() => openTool({ kind: 'tasar', ...target(conversation), detected: detectTradeIn(recentTexts) })}>Tasar un usado</MenuItem>
+                <MenuItem icon={<CalendarPlus size={17} />} onSelect={() => openTool({ kind: 'turno', ...target(conversation) })}>Agendar turno</MenuItem>
+              </>
+            )}
+            <MenuSeparator />
+            <MenuItem icon={<Sparkle size={17} />} onSelect={onAskAi}>Que Tex sugiera</MenuItem>
           </Menu>
           <div className="glass flex min-h-11 min-w-0 flex-1 items-end rounded-[22px] py-[9px] pr-1.5 pl-4 lg:min-h-10 lg:py-2">
             <textarea
@@ -532,6 +551,10 @@ export function Thread({
     () => !!messages?.some((m) => m.direction === 'outbound' && now - Date.parse(m.created_at) < 12 * 3_600_000),
     [messages, now],
   )
+  const recentTexts = useMemo(
+    () => (messages ?? []).filter((m) => m.direction === 'inbound' && m.body).slice(-6).map((m) => m.body as string),
+    [messages],
+  )
   const ai = drafts[conversation.id]
   const suggestion = useMemo(() => {
     if (conversation.kind !== 'customer' || waitingTexts.length === 0) return null
@@ -638,6 +661,11 @@ export function Thread({
             </MenuItem>
           </Menu>
         </div>
+        {conversation.kind === 'customer' && (
+          <div className="relative flex justify-center px-2.5 pt-1.5 lg:px-4">
+            <TurnoBanner conversation={conversation} />
+          </div>
+        )}
       </header>
 
       {/* Mensajes */}
@@ -699,7 +727,13 @@ export function Thread({
         onResize={onComposerResize}
         onSend={doSend}
         dropTarget={root}
-        top={conversation.kind === 'customer' && <SeguimientoChip conversation={conversation} />}
+        recentTexts={recentTexts}
+        top={conversation.kind === 'customer' && (
+          <div className="space-y-2">
+            <ToolChips conversation={conversation} messages={messages} />
+            <SeguimientoChip conversation={conversation} />
+          </div>
+        )}
         suggestion={suggestion}
         onAskAi={askAi}
         aiBusy={ai?.estado === 'escribiendo'}

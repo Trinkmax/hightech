@@ -5,7 +5,7 @@
 
 import { useLayoutEffect, useState } from 'react'
 import Link from 'next/link'
-import { CaretRight, Check, Flask, GearSix, Plus, Truck, Wallet } from '@phosphor-icons/react'
+import { CalendarBlank, CaretRight, Check, Flask, GearSix, Plus, Truck, Wallet } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import { useNow } from '@/lib/app/now'
 import { useOrg, useSession } from '@/lib/app/providers'
@@ -133,6 +133,7 @@ export default function MasPage() {
         <DollarCard />
 
         <Section>
+          <Row icon={<IconTile color="red"><CalendarBlank size={18} weight="fill" /></IconTile>} title="Agenda" subtitle="Turnos del local" href="/agenda" />
           <Row icon={<IconTile color="orange"><Truck size={18} weight="fill" /></IconTile>} title="Proveedores" href="/proveedores" />
           <Row icon={<IconTile color="green"><Wallet size={18} weight="fill" /></IconTile>} title="Finanzas" href="/finanzas" />
           <Row icon={<IconTile color="gray"><GearSix size={18} weight="fill" /></IconTile>} title="Ajustes" href="/ajustes" />

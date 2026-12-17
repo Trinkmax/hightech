@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from 'next'
-import { Inter } from 'next/font/google'
+import { Inter, JetBrains_Mono } from 'next/font/google'
 import { Providers } from '@/lib/app/providers'
 import { THEME_SCRIPT } from '@/lib/app/theme'
 import './globals.css'
@@ -7,6 +7,8 @@ import './globals.css'
 // En Apple la letra es San Francisco (la del sistema). Inter queda de respaldo
 // para Windows y Android; sin precarga, así en un iPhone ni se descarga.
 const inter = Inter({ subsets: ['latin'], variable: '--font-inter', display: 'swap', preload: false })
+// La letra de máquina del ticket de los presupuestos (se baja sólo cuando se dibuja uno).
+const mono = JetBrains_Mono({ subsets: ['latin'], variable: '--font-jetbrains', display: 'swap', preload: false })
 
 export const metadata: Metadata = {
   title: { default: 'fonOS', template: '%s · fonOS' },
@@ -30,7 +32,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="es-AR" data-theme="dark" suppressHydrationWarning className={inter.variable}>
+    <html lang="es-AR" data-theme="dark" suppressHydrationWarning className={`${inter.variable} ${mono.variable}`}>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>

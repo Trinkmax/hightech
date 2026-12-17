@@ -6,10 +6,16 @@
 
 import { useMemo, useState } from 'react'
 import Link from 'next/link'
-import { CaretRight, Check, CurrencyDollar, InstagramLogo, Plus, Receipt, Sparkle, Truck, WhatsappLogo } from '@phosphor-icons/react'
+import { CalendarPlus, CaretRight, Check, CurrencyDollar, InstagramLogo, Plus, Receipt, Scales, Sparkle, Truck, WhatsappLogo } from '@phosphor-icons/react'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
+import { useNow } from '@/lib/app/now'
 import { useOrg } from '@/lib/app/providers'
+import { openTool } from '@/lib/app/tools'
+import { useContactAppointments, useOrgTz } from '@/lib/data/agenda'
+import { useQuotes } from '@/lib/data/presupuestos'
+import { useContactAppraisals } from '@/lib/data/tasacion'
+import { slotTitle } from '@/lib/domain/agenda'
 import { useSales, useSuppliers } from '@/lib/data/business'
 import { forgetContact, useChatActions } from '@/lib/data/chats'
 import { qk, useTags } from '@/lib/data/core'
@@ -20,6 +26,8 @@ import { Avatar } from '@/components/ui/bits'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/field'
 import { Confirm } from '@/components/ui/sheet'
+import { StatusPill } from '@/components/agenda/piezas'
+import { TasacionResumen } from '@/components/herramientas/tasacion'
 import { nameOf } from './piezas'
 import { SeguimientoPanel } from './seguimiento'
 
@@ -51,6 +59,13 @@ export function Ficha({ conversation, onSell, onGone, className }: { conversatio
   )
   const spent = purchases.reduce((a, s) => a + s.total_usd, 0)
   const supplier = suppliers.find((s) => s.id === conversation.supplier_id)
+  const customer = conversation.kind === 'customer'
+  const { data: turnos = [] } = useContactAppointments(customer ? contact?.id : null)
+  const { data: quotes = [] } = useQuotes(customer && contact ? contact.id : null)
+  const { data: tasaciones = [] } = useContactAppraisals(customer ? contact?.id : null)
+  const tz = useOrgTz()
+  const now = useNow(60_000)
+  const target = { conversationId: conversation.id, contactId: conversation.contact_id, name: contact?.name ?? name, phone: contact?.phone ?? null }
 
   async function saveContact(changes: { name?: string; notes?: string }) {
     if (!contact) return
@@ -130,9 +145,24 @@ export function Ficha({ conversation, onSell, onGone, className }: { conversatio
         </div>
       )}
 
+      {customer && (
+        <div className="mt-2 grid grid-cols-3 gap-2">
+          {([
+            ['Turno', <CalendarPlus key="t" size={20} weight="fill" />, () => openTool({ kind: 'turno', ...target })],
+            ['Tasar', <Scales key="s" size={20} weight="fill" />, () => openTool({ kind: 'tasar', ...target })],
+            ['Presupuesto', <Receipt key="p" size={20} weight="fill" />, () => openTool({ kind: 'presupuesto', ...target })],
+          ] as const).map(([label, icon, run]) => (
+            <button key={label} type="button" onClick={run} className="pressable flex flex-col items-center gap-1 rounded-[16px] bg-wa-field py-2.5 text-[12.5px] font-semibold text-wa-text-2 hoverable:hover:text-wa-text">
+              <span className="text-wa-accent">{icon}</span>
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+
       {conversation.kind === 'customer' && (conversation.summary || conversation.intent) && (
         <section className="mt-5 rounded-[18px] bg-wa-field p-3.5">
-          <p className="flex items-center gap-1.5 text-[12.5px] font-semibold text-wa-accent"><Sparkle size={13} weight="fill" /> Lo que entendió la IA</p>
+          <p className="flex items-center gap-1.5 text-[12.5px] font-semibold text-wa-accent"><Sparkle size={13} weight="fill" /> Lo que entendió Tex</p>
           <p className="mt-1 text-[15px] leading-5 font-medium lg:text-[13.5px]">{INTENCION[conversation.intent ?? 'otro'] ?? 'Conversación'}</p>
           {conversation.summary && <p className="mt-0.5 text-[14px] leading-[19px] text-wa-text-2 lg:text-[12.5px]">{conversation.summary}</p>}
         </section>
@@ -187,6 +217,64 @@ export function Ficha({ conversation, onSell, onGone, className }: { conversatio
               ))}
             </ul>
           )}
+        </section>
+      )}
+
+      {customer && turnos.length > 0 && (
+        <section className="mt-5">
+          <h3 className="mb-2 px-1 text-[13px] font-medium text-wa-text-2">Turnos</h3>
+          <ul className="overflow-hidden rounded-[16px] bg-wa-field">
+            {turnos.slice(0, 4).map((a) => (
+              <li key={a.id} className="flex items-center gap-3 border-b border-wa-divider px-3.5 py-2.5 last:border-b-0">
+                <span className="min-w-0 flex-1">
+                  <span className="nums block truncate text-[14.5px] font-medium lg:text-[13px]">{slotTitle(Date.parse(a.starts_at), tz, now)}</span>
+                  <span className="block truncate text-[12.5px] text-wa-text-2">{a.product ?? 'Turno'}</span>
+                </span>
+                <StatusPill a={a} now={now} />
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {customer && tasaciones.length > 0 && (
+        <section className="mt-5">
+          <h3 className="mb-2 px-1 text-[13px] font-medium text-wa-text-2">Tasaciones</h3>
+          <div className="space-y-2">
+            {tasaciones.slice(0, 2).map((t) => (
+              <div key={t.id} className="rounded-[16px] bg-wa-field px-3.5 py-2.5">
+                <TasacionResumen model={t.model} storage={t.storage} color={t.color} offer={t.offer_usd} grade={t.grade}>
+                  {` · ${dateTime(t.created_at)}`}
+                </TasacionResumen>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {customer && quotes.length > 0 && (
+        <section className="mt-5">
+          <h3 className="mb-2 px-1 text-[13px] font-medium text-wa-text-2">Presupuestos</h3>
+          <ul className="overflow-hidden rounded-[16px] bg-wa-field">
+            {quotes.slice(0, 3).map((q) => (
+              <li key={q.id}>
+                <button
+                  type="button"
+                  onClick={() => openTool({ kind: 'presupuesto', ...target, draft: { items: q.items, tradeIn: q.trade_in, discountUsd: q.discount_usd, mode: q.options?.mode === 'options' ? 'options' : 'total' } })}
+                  className="flex w-full items-center gap-3 border-b border-wa-divider px-3.5 py-2.5 text-left last:border-b-0 hoverable:hover:bg-fill-4"
+                >
+                  <Receipt size={20} className="shrink-0 text-wa-text-2" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[14.5px] font-medium lg:text-[13px]">
+                      #{q.number} · {q.options?.mode === 'options' ? `${q.items.length} opciones · ${q.items[0]?.model ?? q.items[0]?.title ?? ''}` : `${q.items[0]?.title ?? 'Presupuesto'}${q.items.length > 1 ? ` +${q.items.length - 1}` : ''}`}
+                    </span>
+                    <span className="block text-[12.5px] text-wa-text-2">{dateTime(q.created_at)}</span>
+                  </span>
+                  <span className="nums shrink-0 text-[14.5px] font-semibold lg:text-[13px]">{usd(q.total_usd)}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
         </section>
       )}
 

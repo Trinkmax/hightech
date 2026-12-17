@@ -9,6 +9,10 @@ const MAP: Record<string, string> = {
   azul: '#4b74b8', celeste: '#a9cdec', ultramar: '#7f97ff', sierra: '#a5c1dc', pacifico: '#31597a',
   rosa: '#f7bfd0', verde: '#a8dcc5', salvia: '#b4c4a8', amarillo: '#f5df72', rojo: '#d92b33', coral: '#ff7f6b',
   violeta: '#a99be0', lavanda: '#cbbfee', lila: '#cbbfee', purpura: '#5b4d7a', naranja: '#f08a3e',
+  // Los nombres compuestos de Apple ganan a su palabra suelta («titanio negro» no es negro puro).
+  'titanio negro': '#3c3c3e', 'titanio blanco': '#f0efea', 'titanio azul': '#3f4a5c', 'verde noche': '#4e5a50', 'verde alpino': '#56685a',
+  'azul sierra': '#a5c1dc', 'azul pacifico': '#31597a', 'morado oscuro': '#5a4f66', 'verde azulado': '#a9d3cf', 'azul niebla': '#aabdd6',
+  'blanco nube': '#f3f3f0', 'oro claro': '#eee0c2', 'azul profundo': '#2f3e5c', 'naranja cosmico': '#e8773a', 'oro rosa': '#ecc9c0',
 }
 
 const fold = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()
