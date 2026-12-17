@@ -20,7 +20,7 @@ import { useChatActions } from '@/lib/data/chats'
 import { useFxRate, usePlans } from '@/lib/data/core'
 import { useOrgLogo, useQuoteActions, useQuoteLook } from '@/lib/data/presupuestos'
 import { useAgendaConfig } from '@/lib/data/agenda'
-import { dayPhrase, hhmm, nextClose } from '@/lib/domain/agenda'
+import { dayKey, dayPhrase, hhmm, nextClose } from '@/lib/domain/agenda'
 import { findInCatalog, type CatalogEntry } from '@/lib/domain/catalog'
 import type { DeviceCategory } from '@/lib/domain/devices'
 import {
@@ -170,6 +170,10 @@ export function PresupuestoSheet({ tool, open, onOpenChange }: { tool: Presupues
   const later = close && baseLook.validHours >= 48 ? nextClose(agenda, tz, close + 60_000) : null
   const validUntil = cap ? (later ?? (close && close < cap ? close : cap)) : null
   const valid = validUntil ? `Precio válido hasta ${dayPhrase(validUntil, tz, now)} a las ${hhmm(validUntil, tz)}` : null
+  // Para el pie de la hoja, que en el celular es angosto: «hasta las 20:00» (hoy) o «hasta mañana 20:00».
+  const validShort = validUntil
+    ? dayKey(validUntil, tz) === dayKey(now, tz) ? `hasta las ${hhmm(validUntil, tz)}` : `hasta ${dayPhrase(validUntil, tz, now).split(' ')[0]} ${hhmm(validUntil, tz)}`
+    : null
   const look = { ...baseLook, template, format, accent, showArs, showCuotas }
   const b = org.settings.business ?? {}
   const orgInfo: QuoteOrg = { name: org.name, logo: logoImg.img, logoRatio: logoImg.ratio, address: b.address, hours: b.hours, instagram: b.instagram, phone: b.phone }
@@ -470,7 +474,7 @@ export function PresupuestoSheet({ tool, open, onOpenChange }: { tool: Presupues
     <div className="flex items-center gap-2">
       <div className="min-w-0 flex-1">
         <p className="truncate text-[12px] leading-4 text-ink-2">
-          {options ? `${options.length} opciones` : totals.tradeIn > 0 ? 'Le queda' : 'Total'}{valid ? ` · ${valid.replace('Precio válido', 'vale')}` : ''}
+          {options ? `${options.length} opciones` : totals.tradeIn > 0 ? 'Le queda' : 'Total'}{validShort ? ` · ${validShort}` : ''}
         </p>
         <p className="nums font-rounded text-[22px] leading-7 font-semibold tracking-[-0.02em]">
           {options ? <>desde {usd(Math.min(...options.map((o) => o.total)))}</> : usd(totals.total)}
