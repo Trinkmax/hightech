@@ -206,7 +206,8 @@ function measure(ctx: C, str: string, size: number, weight = 400, family: Family
 /** Parte un texto en renglones que entren en `width` (como mucho `max`). */
 function wrap(ctx: C, str: string, width: number, size: number, weight = 400, max = 3): string[] {
   setFont(ctx, size, weight)
-  const words = str.split(/\s+/).filter(Boolean)
+  // Sólo en los espacios comunes: «256 GB» lleva uno duro y no se parte.
+  const words = str.split(/ +/).filter(Boolean)
   const lines: string[] = []
   let cur = ''
   for (const w of words) {
@@ -224,6 +225,13 @@ function wrap(ctx: C, str: string, width: number, size: number, weight = 400, ma
     return kept
   }
   return lines
+}
+
+/** El título en un renglón, achicándolo apenas si hace falta; si ni así entra, en dos. */
+function fitTitle(ctx: C, str: string, width: number, size: number, weight: number, min: number): { lines: string[]; size: number; lead: number } {
+  for (let k = size; k >= min; k -= 2) if (measure(ctx, str, k, weight) <= width) return { lines: [str], size: k, lead: k * 1.1 }
+  const two = Math.round((size + min) / 2)
+  return { lines: wrap(ctx, str, width, two, weight, 2), size: two, lead: two * 1.1 }
 }
 
 // ── Formas ───────────────────────────────────────────────────────────────────
@@ -326,9 +334,11 @@ function backlight(ctx: C, x: number, y: number, w: number, h: number, strength:
   ctx.fillRect(x, y, w, h)
 }
 
+const pillWidth = (ctx: C, label: string, size: number): number => measure(ctx, label, size, 600) + size * 1.3
+
 /** Una pastilla con texto. `x` es el centro (align center) o el borde izquierdo. Devuelve su ancho. */
 function pill(ctx: C, label: string, x: number, top: number, size: number, colors: [bg: string, fg: string], align: 'left' | 'center' = 'center'): number {
-  const w = measure(ctx, label, size, 600) + size * 1.3
+  const w = pillWidth(ctx, label, size)
   const h = Math.round(size * 1.85)
   const left = align === 'center' ? x - w / 2 : x
   fillR(ctx, left, top, w, h, h / 2, colors[0])
@@ -369,7 +379,7 @@ function heroAt(ctx: C, p: Prepared, x: number, y: number, w: number, h: number,
     noShadow(ctx)
     return
   }
-  const gap = 150
+  const gap = Math.min(150, Math.max(76, h * 0.56))
   const small = 0.74
   const hh = Math.min(h, (w - gap) / (p.hero.ratio + small * p.old.ratio))
   const oh = hh * small
@@ -379,7 +389,7 @@ function heroAt(ctx: C, p: Prepared, x: number, y: number, w: number, h: number,
   ctx.globalAlpha = 0.72
   image(ctx, p.old.img, left, floor - oh, oh * p.old.ratio, oh)
   ctx.globalAlpha = 1
-  arrow(ctx, left + oh * p.old.ratio + gap / 2 - 30, floor - oh / 2, 60, o.arrow)
+  arrow(ctx, left + oh * p.old.ratio + gap * 0.3, floor - oh / 2, gap * 0.4, o.arrow)
   shadow(ctx, o.shadow, o.blur, o.drop)
   image(ctx, p.hero.img, left + oh * p.old.ratio + gap, floor - hh, hh * p.hero.ratio, hh)
   noShadow(ctx)
@@ -428,7 +438,8 @@ export const TEMPLATE_ACCENT: Record<QuoteTemplate, string> = {
   caja: '#0071e3', keynote: '#2f6bff', vidriera: '#ff375f', ticket: '#ff9f0a', wallet: '#1c1c1e',
 }
 
-const pretty = (s: string) => s.replace(/(\d)\s*(GB|TB)\b/gi, '$1 $2')
+/** «256GB» → «256 GB», con un espacio que no se corta al cambiar de renglón. */
+const pretty = (s: string) => s.replace(/(\d)\s*(GB|TB)\b/gi, '$1\u00a0$2')
 
 function commonModel(items: QuoteItem[]): string | null {
   const m = items[0]?.model?.trim()
@@ -550,22 +561,61 @@ interface Row {
   title: string
   detail: string | null
   amount: string
+  value: number
   kind: 'item' | 'canje' | 'descuento'
 }
 
 function rows(p: Prepared): Row[] {
-  const { draft } = p.input
-  const out: Row[] = draft.items.map((i) => ({
-    title: i.qty > 1 ? `${i.qty} × ${i.title}` : i.title,
-    detail: i.detail || [i.color, i.condition === 'used' ? 'Usado' : i.condition === 'cpo' ? 'Reacondicionado' : null].filter(Boolean).join(' · ') || null,
-    amount: usd(i.unitUsd * Math.max(1, i.qty)),
-    kind: 'item',
-  }))
-  if (draft.tradeIn && p.input.totals.tradeIn > 0) {
-    out.push({ title: `Tu ${draft.tradeIn.title}`, detail: draft.tradeIn.detail || 'En parte de pago', amount: `− ${usd(p.input.totals.tradeIn)}`, kind: 'canje' })
+  const { draft, totals } = p.input
+  const out: Row[] = draft.items.map((i) => {
+    const value = i.unitUsd * Math.max(1, i.qty)
+    const about = i.detail || [i.color, i.condition === 'used' ? 'Usado' : i.condition === 'cpo' ? 'Reacondicionado' : null].filter(Boolean).join(' · ')
+    return {
+      title: pretty(i.qty > 1 ? `${i.qty} × ${i.title}` : i.title),
+      // Lo que el nombre ya dice («… 256GB Plata») no se repite.
+      detail: about.split(' · ').filter((t) => t && !i.title.toLowerCase().includes(t.toLowerCase())).join(' · ') || null,
+      amount: usd(value),
+      value,
+      kind: 'item',
+    }
+  })
+  if (draft.tradeIn && totals.tradeIn > 0) {
+    out.push({ title: `Tu ${pretty(draft.tradeIn.title)}`, detail: draft.tradeIn.detail || 'En parte de pago', amount: `− ${usd(totals.tradeIn)}`, value: -totals.tradeIn, kind: 'canje' })
   }
-  if (p.input.totals.discount > 0) out.push({ title: 'Descuento', detail: null, amount: `− ${usd(p.input.totals.discount)}`, kind: 'descuento' })
+  if (totals.discount > 0) out.push({ title: 'Descuento', detail: null, amount: `− ${usd(totals.discount)}`, value: -totals.discount, kind: 'descuento' })
   return out
+}
+
+/**
+ * Los renglones que entran en `n`. El canje y el descuento van siempre, y los productos
+ * que no entran se juntan en uno («3 productos más»): la cuenta tiene que cerrar a la vista.
+ */
+function fitRows(list: Row[], n: number): Row[] {
+  const items = list.filter((r) => r.kind === 'item')
+  const fixed = list.filter((r) => r.kind !== 'item')
+  const keep = Math.max(1, n - fixed.length - 1)
+  if (list.length <= n || items.length - keep < 2) return list
+  const more = items.slice(keep)
+  const value = more.reduce((a, r) => a + r.value, 0)
+  return [...items.slice(0, keep), { title: `${more.length} productos más`, detail: null, amount: usd(value), value, kind: 'item' }, ...fixed]
+}
+
+/** Los renglones debajo del título. Con un solo equipo su nombre ya es el título: el primero dice el color y el estado. */
+function bodyRows(p: Prepared, n: number): Row[] {
+  const list = fitRows(rows(p), n)
+  const { items } = p.input.draft
+  if (items.length !== 1 || items[0].qty > 1 || list.length < 2) return list
+  return [{ ...list[0], title: list[0].detail || 'Precio', detail: null }, ...list.slice(1)]
+}
+
+/** Un renglón en una línea: el producto, su detalle en gris si entra, y el precio a la derecha. */
+function rowLine(ctx: C, r: Row, x: number, y: number, w: number, st: { size: number; ink: string; soft: string; minus: string; weight?: number }) {
+  const aw = measure(ctx, r.amount, st.size, 600)
+  text(ctx, r.amount, x + w, y, { size: st.size, weight: 600, color: r.kind === 'item' ? st.ink : st.minus, align: 'right' })
+  const room = w - aw - 28
+  const tw = text(ctx, r.title, x, y, { size: st.size, weight: st.weight ?? 500, color: st.ink, maxWidth: room, minSize: Math.round(st.size * 0.8) })
+  const small = Math.round(st.size * 0.86)
+  if (r.detail && tw + 14 + measure(ctx, r.detail, small) <= room) text(ctx, r.detail, x + tw + 14, y, { size: small, color: st.soft })
 }
 
 function cuotasText(p: Prepared): string[] {
@@ -573,7 +623,7 @@ function cuotasText(p: Prepared): string[] {
   return p.input.totals.cuotas.map((c) => `${c.installments} cuotas de ${ars(c.per)}`)
 }
 
-const titleOf = (p: Prepared) => p.input.draft.items.length === 1 ? p.input.draft.items[0].title : p.input.look.title
+const titleOf = (p: Prepared) => p.input.draft.items.length === 1 ? pretty(p.input.draft.items[0].title) : p.input.look.title
 
 /**
  * El pie: hasta cuándo vale (con un relojito, en el color de acento) y, abajo,
@@ -615,31 +665,32 @@ function caja(ctx: C, p: Prepared) {
   ctx.fillRect(0, 0, W, H)
   cajaHeader(ctx, p, M, ink, gray)
 
-  // De abajo hacia arriba: el pie y el total tienen su lugar; los renglones
-  // entran los que entren y la bandeja del equipo usa lo que queda.
+  // De abajo hacia arriba: el pie y el total tienen su lugar, los renglones van
+  // todos (la cuenta cierra a la vista) y la bandeja del equipo usa lo que queda.
   const footTop = H - 158
   const cuotas = cuotasText(p).slice(-2)
   const ars0 = p.input.look.showArs && p.input.totals.totalArs > 0
   const blockH = ars0 ? (cuotas.length ? 236 : 160) : cuotas.length ? 184 : 110
   const T = footTop - 26 - blockH
-  const list = rows(p)
-  const showList = list.length > 1 || p.input.draft.items.length > 1
-  const rowH = (r: Row) => 52 + (r.detail ? 62 : 32)
-  const titleLines = wrap(ctx, titleOf(p), W - M * 2, 64, 700, 2)
-  const titleH = titleLines.length * 70 + 16
+  const list = bodyRows(p, H > 1500 ? 9 : 6)
+  const showList = list.length > 1
+  const soloDetail = showList ? null : list[0]?.detail ?? null
+  const title = fitTitle(ctx, titleOf(p), W - M * 2, 64, 700, 52)
   const trayY = 172
-  const minTray = Math.round(H * 0.22)
-  const shown: Row[] = []
-  if (showList) {
-    let used = 4
-    for (const r of list) {
-      if (trayY + minTray + 86 + titleH + used + rowH(r) > T - 14) break
-      shown.push(r)
-      used += rowH(r)
-    }
-  }
-  const rowsH = shown.reduce((a, r) => a + rowH(r), showList ? 4 : 0) + (!showList && list[0]?.detail ? 26 : 0)
-  const trayH = Math.max(minTray, Math.min(Math.round(H * (H > 1500 ? 0.46 : 0.36)), T - 14 - rowsH - titleH - 86 - trayY))
+  // De lo más cómodo a lo más justo: cada detalle abajo de su producto, todo en una línea y, si no,
+  // sin el título genérico («Presupuesto» ya está en el encabezado). `row` 0: alto según el detalle.
+  // `up` y `down`: el aire de arriba y de abajo del título.
+  const plans = [
+    { row: 0, title: true, min: 0.22, up: 86, down: title.lead },
+    { row: 58, title: true, min: 0.2, up: 86, down: title.lead },
+    { row: 50, title: p.input.draft.items.length === 1, min: 0, up: 78, down: 36 },
+  ].map((l) => {
+    const rowsH = showList ? list.reduce((a, r) => a + (l.row || 52 + (r.detail ? 62 : 32)), 4) : soloDetail ? 26 : 0
+    const titleH = l.title ? l.up + (title.lines.length - 1) * title.lead + l.down + 16 : 30
+    return { ...l, tray: T - 14 - rowsH - titleH - trayY }
+  })
+  const fit = plans.find((l) => l.tray >= H * l.min) ?? plans[2]
+  const trayH = Math.min(Math.round(H * (H > 1500 ? 0.46 : 0.36)), fit.tray)
 
   // La bandeja con el equipo (y el que entrega, si hay canje).
   const tray = ctx.createLinearGradient(0, trayY, 0, trayY + trayH)
@@ -658,25 +709,31 @@ function caja(ctx: C, p: Prepared) {
   heroAt(ctx, p, M, trayY + 22, W - M * 2, trayH - 44, { arrow: mix(gray, '#ffffff', 0.25), shadow: 'rgba(0,0,0,0.26)', blur: 44, drop: 24 })
 
   // El nombre del producto (o el título, si son varios).
-  let y = trayY + trayH + 86
-  for (const l of titleLines) {
-    text(ctx, l, M, y, { size: 64, weight: 700, color: ink })
-    y += 70
-  }
+  let y = trayY + trayH
+  if (fit.title) {
+    y += fit.up
+    title.lines.forEach((l, i) => text(ctx, l, M, y + i * title.lead, { size: title.size, weight: 700, color: ink }))
+    y += (title.lines.length - 1) * title.lead + (showList ? fit.down : title.lead)
+  } else y += 14
 
-  // Los renglones (los que entraron).
+  // Los renglones.
   if (showList) {
     y += 4
-    for (const r of shown) {
-      line(ctx, M, y, W - M, y, '#e5e5ea', 2)
+    list.forEach((r, i) => {
+      if (i > 0 || fit.title) line(ctx, M, y, W - M, y, '#e5e5ea', 2)
+      if (fit.row) {
+        rowLine(ctx, r, M, y + fit.row / 2 + 11, W - M * 2, { size: fit.row > 50 ? 31 : 29, ink, soft: gray, minus: '#248a3d' })
+        y += fit.row
+        return
+      }
       y += 52
-      text(ctx, r.title, M, y, { size: 32, weight: 500, color: ink, maxWidth: W - M * 2 - 270 })
+      text(ctx, r.title, M, y, { size: 32, weight: 500, color: ink, maxWidth: W - M * 2 - 270, minSize: 27 })
       text(ctx, r.amount, W - M, y, { size: 32, weight: 600, color: r.kind === 'item' ? ink : '#248a3d', align: 'right' })
       if (r.detail) text(ctx, r.detail, M, y + 38, { size: 27, color: gray, maxWidth: W - M * 2 - 270 })
       y += r.detail ? 62 : 32
-    }
-  } else if (list[0]?.detail) {
-    text(ctx, list[0].detail, M, y - 8, { size: 32, color: gray, maxWidth: W - M * 2 })
+    })
+  } else if (soloDetail) {
+    text(ctx, soloDetail, M, y - 8, { size: 32, color: gray, maxWidth: W - M * 2 })
   }
 
   // El total, en su lugar fijo arriba del pie.
@@ -725,34 +782,48 @@ function keynote(ctx: C, p: Prepared) {
   const { W, H, accent } = p
   keynoteBackground(ctx, p)
 
-  // De abajo hacia arriba: cuotas, pesos, precio, canje, detalle y título;
-  // el equipo (con su reflejo) usa lo que queda arriba.
+  // De abajo hacia arriba: cuotas, pesos, precio, canje, detalle (o la lista, si son
+  // varios productos) y título; el equipo, con su reflejo, usa lo que queda arriba.
   const footTop = H - 150
+  const square = H < 1200
+  const multi = p.input.draft.items.length > 1
+  // Varios productos en un cuadrado: pesos y cuotas van juntos, y el título genérico deja su lugar.
+  const tight = multi && square
   const list = rows(p)
-  const cuotas = cuotasText(p)
-  const ars0 = p.input.look.showArs && p.input.totals.totalArs > 0
+  const table = multi ? fitRows(list, H > 1500 ? 8 : square ? 5 : 6) : []
+  const cuotas = cuotasText(p).slice(-2)
+  const pesos = p.input.look.showArs && p.input.totals.totalArs > 0 ? ars(p.input.totals.totalArs) : null
+  const under: { s: string; size: number; weight: number; color: string }[] = tight
+    ? [{ s: [pesos, cuotas.at(-1)].filter(Boolean).join('   ·   '), size: 31, weight: 600, color: '#d2d2d7' }]
+    : [{ s: pesos ? `${pesos} al cambio de hoy` : '', size: 32, weight: 400, color: '#a1a1a6' }, { s: cuotas.join('  ·  '), size: 30, weight: 600, color: '#d2d2d7' }]
   const extras = p.input.totals.tradeIn > 0 || p.input.totals.discount > 0
   // Con canje o descuento, el precio de lista va en el renglón del detalle («Naranja cósmico · USD 1.310»).
-  const baseDetail = p.input.draft.items.length === 1 ? list[0]?.detail : `${p.input.totals.units} productos`
-  const detail = extras ? [baseDetail, usd(p.input.totals.subtotal)].filter(Boolean).join('  ·  ') : baseDetail
-  const titleLines = wrap(ctx, titleOf(p), W - 160, 76, 700, 2)
+  const detail = multi ? null : extras ? [list[0]?.detail, usd(p.input.totals.subtotal)].filter(Boolean).join('  ·  ') : list[0]?.detail
+  const title = tight ? null : fitTitle(ctx, titleOf(p), W - 140, 76, 700, 58)
   let by = footTop - 46
-  const cuotasY = cuotas.length ? by : null
-  if (cuotas.length) by -= 52
-  const arsY = ars0 ? by : null
-  if (ars0) by -= 60
+  const lines = under.filter((u) => u.s).reverse().map((u) => {
+    const at = { ...u, y: by }
+    by -= 54
+    return at
+  })
+  if (lines.length) by -= 6
   const priceY = by
-  by -= 128
-  const extrasY = extras ? by : null
-  if (extras) by -= 54
+  by -= tight ? 112 : 128
+  const extrasY = extras && !multi ? by : null
+  if (extrasY !== null) by -= 54
   const detailY = detail ? by : null
   if (detail) by -= 54
-  const titleY = by - (titleLines.length - 1) * 84
-  const top = 190
+  const rowH = square ? 48 : 56
+  const boxH = table.length * rowH + 26
+  const boxY = by + 8 - boxH
+  if (multi) by = boxY - 42
+  const titleY = by - ((title?.lines.length ?? 1) - 1) * (title?.lead ?? 0)
+  const top = tight ? 172 : 190
   // El reflejo ocupa un cuarto del equipo, debajo: se le deja ese lugar antes del título.
-  const room = titleY - 80 - top
-  const stageH = Math.max(200, Math.min(room / 1.26, Math.round(H * 0.42)))
-  const stageTop = top + Math.max(0, (room - stageH * 1.26) / 2)
+  const mirror = tight ? 1 : 1.26
+  const room = (title ? titleY - title.size - 4 : boxY - 26) - top
+  const stageH = Math.max(120, Math.min(room / mirror, Math.round(H * 0.42)))
+  const stageTop = top + Math.max(0, (room - stageH * mirror) / 2)
 
   if (p.hero) {
     shadow(ctx, `${accent}88`, 80, 0)
@@ -760,7 +831,7 @@ function keynote(ctx: C, p: Prepared) {
     noShadow(ctx)
     // El reflejo se desvanece en franjas (sin tapar el brillo del fondo con negro).
     const reflH = r.h * 0.26
-    const steps = 10
+    const steps = tight ? 0 : 10
     for (let k = 0; k < steps; k++) {
       ctx.save()
       rrect(ctx, r.x - 20, r.y + r.h + 4 + (reflH / steps) * k, r.w + 40, reflH / steps + 0.5, 0)
@@ -774,18 +845,21 @@ function keynote(ctx: C, p: Prepared) {
   }
 
   let y = titleY
-  for (const l of titleLines) {
-    text(ctx, l, W / 2, y, { size: 76, weight: 700, color: '#f5f5f7', align: 'center' })
-    y += 84
+  for (const l of title?.lines ?? []) {
+    text(ctx, l, W / 2, y, { size: title!.size, weight: 700, color: '#f5f5f7', align: 'center' })
+    y += title!.lead
   }
   if (detailY !== null && detail) text(ctx, detail, W / 2, detailY, { size: 32, color: '#a1a1a6', align: 'center', maxWidth: W - 160 })
   if (extrasY !== null) {
     const parts = list.filter((r) => r.kind !== 'item').map((r) => `${r.title} ${r.amount}`).join('   ·   ')
-    text(ctx, parts, W / 2, extrasY, { size: 32, weight: 600, color: lighten(accent, 0.35), align: 'center', maxWidth: W - 140 })
+    text(ctx, parts, W / 2, extrasY, { size: 32, weight: 600, color: lighten(accent, 0.35), align: 'center', maxWidth: W - 140, minSize: 26 })
   }
-  text(ctx, usd(p.input.totals.total), W / 2, priceY, { size: 128, weight: 700, color: '#ffffff', align: 'center', tracking: -0.035, maxWidth: W - 120, minSize: 72 })
-  if (arsY !== null) text(ctx, `${ars(p.input.totals.totalArs)} al cambio de hoy`, W / 2, arsY, { size: 32, color: '#a1a1a6', align: 'center' })
-  if (cuotasY !== null) text(ctx, cuotas.slice(-2).join('  ·  '), W / 2, cuotasY, { size: 30, weight: 600, color: '#d2d2d7', align: 'center', maxWidth: W - 120 })
+  if (multi) {
+    fillR(ctx, 100, boxY, W - 200, boxH, 30, 'rgba(255,255,255,0.1)')
+    table.forEach((r, i) => rowLine(ctx, r, 132, boxY + 13 + rowH * (i + 0.5) + 10, W - 264, { size: square ? 28 : 30, ink: '#f5f5f7', soft: '#a1a1a6', minus: lighten(accent, 0.35) }))
+  }
+  text(ctx, usd(p.input.totals.total), W / 2, priceY, { size: tight ? 112 : 128, weight: 700, color: '#ffffff', align: 'center', tracking: -0.035, maxWidth: W - 120, minSize: 72 })
+  for (const l of lines) text(ctx, l.s, W / 2, l.y, { size: l.size, weight: l.weight, color: l.color, align: 'center', maxWidth: W - 120 })
 
   footer(ctx, p, 80, footTop, '#98989d', lighten(accent, 0.3), 'rgba(255,255,255,0.16)', 'center', false)
 }
@@ -854,17 +928,23 @@ function vidriera(ctx: C, p: Prepared) {
 
   // Se arma de abajo hacia arriba: el pie, el precio, los renglones y el título
   // tienen su lugar fijo, y el equipo usa lo que queda. Así nada se pisa.
-  const list = rows(p)
+  const square = H < 1200
+  const list = bodyRows(p, H > 1500 ? 8 : square ? 5 : 6)
   const showList = list.length > 1
+  const soloDetail = showList ? null : list[0]?.detail ?? null
   const ars0 = p.input.look.showArs && p.input.totals.totalArs > 0
   const footTop = H - 150
   const priceY = footTop - 40 - (ars0 ? 56 : 0)
-  const boxH = showList ? Math.min(list.length, 4) * 62 + 28 : 0
-  const boxY = priceY - 150 - boxH - (showList ? 10 : 0)
-  const titleLines = wrap(ctx, titleOf(p), W - M * 2, 72, 800, 2)
-  const titleY = (showList ? boxY - 36 : priceY - 168) - (titleLines.length - 1) * 78
+  const rowH = square ? 50 : 60
+  const boxH = showList ? list.length * rowH + 26 : 0
+  const boxY = priceY - 152 - boxH
+  // Varios productos en un cuadrado: el título genérico deja su lugar al equipo.
+  const title = square && p.input.draft.items.length > 1 ? null : fitTitle(ctx, titleOf(p), W - M * 2, 72, 800, 56)
+  const titleY = (showList ? boxY - 36 : priceY - (soloDetail ? 212 : 168)) - ((title?.lines.length ?? 1) - 1) * (title?.lead ?? 0)
   const stageTop = 160
-  const stageH = Math.max(260, titleY - 80 - stageTop)
+  const stageH = Math.max(150, (title ? titleY - title.size - 8 : boxY - 24) - stageTop)
+  // Con poco lugar arriba, el sticker de las cuotas va al lado del precio.
+  const low = stageH < 250
 
   // El equipo, inclinado.
   if (p.hero) {
@@ -882,26 +962,28 @@ function vidriera(ctx: C, p: Prepared) {
     ctx.restore()
     noShadow(ctx)
   }
-  cuotasSticker(ctx, p, M + Math.min(138, stageH * 0.3) + 6, stageTop + stageH * 0.6, Math.min(138, stageH * 0.3))
+  if (low) cuotasSticker(ctx, p, W - M - 86, priceY - 40, 86)
+  else cuotasSticker(ctx, p, M + Math.min(138, stageH * 0.3) + 6, stageTop + stageH * 0.6, Math.min(138, stageH * 0.3))
 
   let y = titleY
-  for (const l of titleLines) {
-    text(ctx, l, M, y, { size: 72, weight: 800, color: ink, tracking: -0.03 })
-    y += 78
+  for (const l of title?.lines ?? []) {
+    text(ctx, l, M, y, { size: title!.size, weight: 800, color: ink, tracking: -0.03 })
+    y += title!.lead
+  }
+  if (!title) {
+    // El lugar que el equipo deja a la izquierda.
+    const ty = stageTop + stageH / 2 + 12
+    text(ctx, titleOf(p), M, ty, { size: 64, weight: 800, color: ink, tracking: -0.03, maxWidth: W * 0.42, minSize: 40 })
+    text(ctx, `${p.input.totals.units} productos`, M, ty + 46, { size: 30, weight: 600, color: soft })
   }
   if (showList) {
     fillR(ctx, M, boxY, W - M * 2, boxH, 32, light ? 'rgba(255,255,255,0.55)' : 'rgba(0,0,0,0.2)')
-    let ry = boxY + 56
-    for (const r of list.slice(0, 4)) {
-      text(ctx, r.title, M + 32, ry, { size: 30, weight: 600, color: ink, maxWidth: W - M * 2 - 300 })
-      text(ctx, r.amount, W - M - 32, ry, { size: 30, weight: 700, color: ink, align: 'right' })
-      ry += 62
-    }
-  } else if (list[0]?.detail) {
-    text(ctx, list[0].detail, M, titleY + titleLines.length * 78 - 26, { size: 32, weight: 600, color: soft, maxWidth: W - M * 2 })
+    list.forEach((r, i) => rowLine(ctx, r, M + 32, boxY + 13 + rowH * (i + 0.5) + 10, W - M * 2 - 64, { size: square ? 28 : 30, weight: 600, ink, soft, minus: ink }))
+  } else if (soloDetail) {
+    text(ctx, soloDetail, M, y - 24, { size: 32, weight: 600, color: soft, maxWidth: W - M * 2 })
   }
 
-  text(ctx, usd(p.input.totals.total), M, priceY, { size: 150, weight: 800, color: ink, family: 'rounded', tracking: -0.04, maxWidth: W - M * 2, minSize: 80 })
+  text(ctx, usd(p.input.totals.total), M, priceY, { size: 150, weight: 800, color: ink, family: 'rounded', tracking: -0.04, maxWidth: W - M * 2 - (low ? 200 : 0), minSize: 80 })
   if (ars0) text(ctx, `${ars(p.input.totals.totalArs)} al cambio de hoy`, M, priceY + 58, { size: 32, weight: 600, color: soft })
 
   vidrieraFooter(ctx, p, M, footTop, ink, soft)
@@ -1006,11 +1088,9 @@ function ticketHead(ctx: C, p: Prepared, py: number, pw: number, L: number, R: n
 
 /** Un renglón con puntitos hasta el precio, como en un ticket. */
 function ticketLine(ctx: C, L: number, R: number, y: number, title: string, amount: string, color: string, size = 32) {
-  const tw = R - L - 250
-  text(ctx, title, L, y, { size, weight: 600, color: TICKET_INK, maxWidth: tw })
-  const used = Math.min(tw, measure(ctx, title, size, 600)) + 16
   const aw = measure(ctx, amount, size, 600)
-  line(ctx, L + used, y - 8, R - aw - 16, y - 8, '#d1d1d6', 3, [3, 9])
+  const used = text(ctx, title, L, y, { size, weight: 600, color: TICKET_INK, maxWidth: R - L - aw - 40, minSize: Math.round(size * 0.8) }) + 16
+  if (R - aw - 16 - (L + used) > 24) line(ctx, L + used, y - 8, R - aw - 16, y - 8, '#d1d1d6', 3, [3, 9])
   text(ctx, amount, R, y, { size, weight: 600, color, align: 'right' })
 }
 
@@ -1027,23 +1107,29 @@ function ticketFoot(ctx: C, p: Prepared, py: number, ph: number, pw: number, L: 
   text(ctx, foot.join('   ·   '), W / 2, by + 54, { size: 26, color: TICKET_GRAY, align: 'center', maxWidth: pw - 120 })
 }
 
-function ticket(ctx: C, p: Prepared) {
-  const { W, H, accent } = p
+function ticket(ctx: C, full: Prepared) {
+  const shown = fitRows(rows(full), full.H > 1500 ? 11 : full.H < 1200 ? 5 : 7)
+  const ars0 = full.input.look.showArs && full.input.totals.totalArs > 0
+  const cuotas = cuotasText(full).slice(-2)
+
+  // El papel mide lo que lleva (un ticket no viene con medio metro en blanco) y queda centrado. Si no entra
+  // (un cuadrado con canje y cuotas), las cuotas van en un renglón, se va el del cliente y, si hace falta,
+  // se achica todo parejo: nunca un renglón arriba de otro.
+  const rowsH = shown.reduce((a, r) => a + 46 + (r.detail ? 38 : 0) + 10, 0)
+  const need = (lvl: number) => ticketHeadH(full, lvl) + rowsH + 44 + 96 + 50 + (ars0 ? 42 : 0) + (lvl > 0 ? Math.min(1, cuotas.length) : cuotas.length) * 40 + 210
+  const room = full.H - 120
+  const lvl = need(0) > room ? 1 : 0
+  const k = Math.min(1, room / need(lvl))
+  const p: Prepared = k < 1 ? { ...full, W: full.W / k, H: full.H / k } : full
+  const { W, accent } = p
   const pw = W - 180
   const L = 90 + 64
   const R = 90 + pw - 64
-  const list = rows(p)
-  const max = H > 1500 ? 8 : H < 1200 ? 3 : 5
-  const shown = list.slice(0, max)
-  const ars0 = p.input.look.showArs && p.input.totals.totalArs > 0
-  const cuotas = cuotasText(p).slice(-2)
-
-  // El papel mide lo que lleva (un ticket no viene con medio metro en blanco) y queda centrado.
-  const rowsH = shown.reduce((a, r) => a + 46 + (r.detail ? 38 : 0) + 10, 0) + (list.length > max ? 40 : 0)
-  const totalH = 44 + 96 + 50 + (ars0 ? 42 : 0) + cuotas.length * 40
-  const ph = Math.min(H - 120, ticketHeadH(p) + rowsH + totalH + 210)
+  const ph = need(lvl)
+  ctx.save()
+  ctx.scale(k, k)
   const { py } = ticketPaper(ctx, p, ph, [p.hero])
-  let y = ticketHead(ctx, p, py, pw, L, R)
+  let y = ticketHead(ctx, p, py, pw, L, R, lvl)
 
   for (const r of shown) {
     y += 46
@@ -1053,10 +1139,6 @@ function ticket(ctx: C, p: Prepared) {
       y += 38
     }
     y += 10
-  }
-  if (list.length > max) {
-    y += 40
-    text(ctx, `y ${list.length - max} más`, L, y, { size: 26, color: TICKET_GRAY })
   }
 
   y += 44
@@ -1069,11 +1151,13 @@ function ticket(ctx: C, p: Prepared) {
     text(ctx, `${ars(p.input.totals.totalArs)} al cambio de hoy`, R, y, { size: 29, color: TICKET_GRAY, align: 'right' })
     y += 42
   }
-  for (const c of cuotas) {
-    text(ctx, c, R, y, { size: 29, weight: 600, color: darken(accent, 0.25), align: 'right' })
+  const plans = lvl > 0 && cuotas.length > 1 ? [p.input.totals.cuotas.slice(-2).map((c) => `${c.installments} × ${ars(c.per)}`).join('   ·   ')] : cuotas
+  for (const c of plans) {
+    text(ctx, c, R, y, { size: 29, weight: 600, color: darken(accent, 0.25), align: 'right', maxWidth: R - L })
     y += 40
   }
   ticketFoot(ctx, p, py, ph, pw, L, R)
+  ctx.restore()
 }
 
 // ── Wallet: una tarjeta como las de la billetera ─────────────────────────────
@@ -1116,19 +1200,44 @@ function wallet(ctx: C, p: Prepared) {
   text(ctx, p.input.look.title.toUpperCase(), R, cy + 74, { size: 24, weight: 600, color: soft, align: 'right', tracking: 0.06 })
   text(ctx, p.input.number ? `#${p.input.number}` : p.input.date, R, cy + 118, { size: 40, weight: 600, color: ink, align: 'right' })
 
-  // La franja con el equipo.
+  // La franja con el equipo y, abajo, los renglones. En un cuadrado no entran los dos: con tres
+  // renglones o más, la cuenta va al lado del equipo, adentro de la franja.
+  const story = H > 1500
+  const square = H < 1200
+  const list = bodyRows(p, story ? 8 : 6)
+  const multi = p.input.draft.items.length > 1
+  const side = square && list.length > 2
+  const below = !square && list.length > 1
+  const step = story ? 54 : 44
   const stripY = cy + 170
+  // Lo que queda después del encabezado, los campos, los renglones y el pie.
+  const rest = ch - 170 - (below ? 356 + list.length * step + 24 : 300) - 130
   // En una historia sobra alto: lo usa el equipo (con canje son dos y los limita el ancho).
-  const stripH = H > 1500 ? Math.min(Math.round(ch * 0.46), p.old ? 690 : 9999) : Math.round(ch * 0.33)
+  const stripH = Math.min(rest, story ? Math.min(Math.round(ch * 0.46), p.old ? 690 : 9999) : Math.round(ch * 0.33))
   ctx.fillStyle = light ? 'rgba(255,255,255,0.35)' : 'rgba(255,255,255,0.06)'
   ctx.fillRect(cx, stripY, cw, stripH)
   backlight(ctx, cx, stripY, cw, stripH, light ? 0.5 : 0.2)
-  heroAt(ctx, p, cx + 30, stripY + 24, cw - 60, stripH - 48, { arrow: ink, shadow: 'rgba(0,0,0,0.3)', blur: 40, drop: 20 })
+  const rowInk = { ink, soft, minus: ink, weight: 500 }
+  if (side) {
+    const h = stripH - 48
+    const w = p.hero ? Math.min(250, h * p.hero.ratio) : 0
+    if (p.hero) {
+      shadow(ctx, 'rgba(0,0,0,0.3)', 40, 20)
+      drawContain(ctx, p.hero.img, p.hero.ratio, L, stripY + 24, w, h)
+      noShadow(ctx)
+    }
+    const x = L + (w ? w + 40 : 0)
+    const rh = Math.min(54, (stripH - 32) / list.length)
+    const y0 = stripY + (stripH - rh * list.length) / 2
+    list.forEach((r, i) => rowLine(ctx, r, x, y0 + rh * (i + 0.5) + 9, R - x, { ...rowInk, size: 27 }))
+  } else heroAt(ctx, p, cx + 30, stripY + 24, cw - 60, stripH - 48, { arrow: ink, shadow: 'rgba(0,0,0,0.3)', blur: 40, drop: 20 })
 
   // Los campos.
   let y = stripY + stripH + 74
+  const extras = p.input.totals.tradeIn > 0 || p.input.totals.discount > 0
+  const what = multi ? `${p.input.totals.units} productos` : extras && !side && !below ? `${titleOf(p)}  ·  ${usd(p.input.totals.subtotal)}` : titleOf(p)
   text(ctx, (p.input.totals.tradeIn > 0 ? 'Te queda' : 'Total').toUpperCase(), L, y, { size: 22, weight: 600, color: soft, tracking: 0.06 })
-  text(ctx, titleOf(p), R, y, { size: 26, weight: 600, color: soft, align: 'right', maxWidth: cw * 0.55 })
+  text(ctx, what, R, y, { size: 26, weight: 600, color: soft, align: 'right', maxWidth: cw * 0.64, minSize: 22 })
   y += 108
   text(ctx, usd(p.input.totals.total), L, y, { size: 112, weight: 700, color: ink, family: 'rounded', tracking: -0.035, maxWidth: cw - 112, minSize: 64 })
   y += 64
@@ -1139,15 +1248,9 @@ function wallet(ctx: C, p: Prepared) {
   if (p.input.totals.tradeIn > 0 && p.input.draft.tradeIn) fields.push(['Tu equipo', `− ${usd(p.input.totals.tradeIn)}`])
   walletFields(ctx, L, R, y, fields, ink, soft)
   y += 110
-  const list = rows(p)
-  if (list.length > 1 && y < cy + ch - 200) {
+  if (below) {
     line(ctx, L, y - 30, R, y - 30, light ? 'rgba(0,0,0,0.12)' : 'rgba(255,255,255,0.22)', 2)
-    for (const r of list.slice(0, H > 1500 ? 6 : 3)) {
-      y += 18
-      text(ctx, r.title, L, y, { size: 28, weight: 500, color: ink, maxWidth: R - L - 220 })
-      text(ctx, r.amount, R, y, { size: 28, weight: 600, color: ink, align: 'right' })
-      y += 26
-    }
+    list.forEach((r, i) => rowLine(ctx, r, L, y - 18 + step * (i + 0.5) + 9, R - L, { ...rowInk, size: story ? 31 : 28 }))
   }
 
   walletFoot(ctx, p, L, R, cy + ch - 56, ink, soft, light)
@@ -1357,6 +1460,18 @@ function optionRows(ctx: C, p: Prepared, x0: number, y0: number, w: number, h: n
   const nameSize = tier === 'full' ? Math.max(30, Math.min(40, rh * 0.19)) : tier === 'mid' ? 28 : 26
   const priceSize = tier === 'full' ? Math.max(46, Math.min(64, rh * 0.29)) : tier === 'mid' ? 44 : 38
   const small = tier === 'full' ? Math.max(21, Math.min(26, rh * 0.135)) : tier === 'mid' ? 20 : 18
+  const aw = rh * 0.72
+  const tx = x0 + 20 + aw + 20
+  const R = x0 + w - 28
+  // El color va al lado del estado si entra entero («Titanio desierto» o «Desierto»). Si a alguna no le
+  // entra y hay alto, en todas va en su propio renglón: las opciones se comparan mejor si son iguales.
+  const colorBeside = (q: PreparedOption, width: number): string | undefined => {
+    if (!q.color) return undefined
+    const used = [q.cond, q.o.item.pick ? 'Recomendada' : ''].reduce((a, l) => a + (l ? pillWidth(ctx, l, small - 1) + 10 : 0), 0)
+    return [q.color, q.color.replace(/^Titanio (color )?/, '').replace(/^./, (c) => c.toUpperCase())].find((c) => used + measure(ctx, c, small) <= width)
+  }
+  const priceW = (q: PreparedOption) => Math.min(w * 0.42, measure(ctx, usd(q.o.total), priceSize, 800))
+  const stacked = tier === 'full' && opts.some((q) => q.color && !colorBeside(q, R - tx - priceW(q) - 28))
   // Si sobra lugar (historias), el bloque queda centrado.
   let y = y0 + Math.max(0, (room - (rh * n + gap * (n - 1))) / 2)
   for (const q of opts) {
@@ -1366,7 +1481,6 @@ function optionRows(ctx: C, p: Prepared, x0: number, y0: number, w: number, h: n
       noShadow(ctx)
     }
     if (q.o.item.pick) strokeR(ctx, x0 + 2, y + 2, w - 4, rh - 4, tier === 'tight' ? 22 : 28, st.ring, 4)
-    const aw = rh * 0.72
     st.stage?.(x0 + 6, y + 4, aw + 28, rh - 8)
     const art = bestArt(q, aw, rh - 24)
     if (art) {
@@ -1374,8 +1488,6 @@ function optionRows(ctx: C, p: Prepared, x0: number, y0: number, w: number, h: n
       drawContain(ctx, art.img, art.ratio, x0 + 20, y + 12, aw, rh - 24)
       noShadow(ctx)
     }
-    const tx = x0 + 20 + aw + 20
-    const R = x0 + w - 28
 
     // La plata a la derecha; el nombre usa lo que queda.
     const best = optCuotas(p, q)
@@ -1387,13 +1499,15 @@ function optionRows(ctx: C, p: Prepared, x0: number, y0: number, w: number, h: n
     }
 
     const nameW = R - tx - pw - 28
-    const nameY = y + rh / 2 - (tier === 'tight' ? 8 : 6)
+    const beside = stacked ? undefined : colorBeside(q, nameW)
+    const under = stacked ? q.color : null
+    const nameY = y + rh / 2 - (tier === 'tight' ? 8 : 6) - (under ? small * 0.8 : 0)
     text(ctx, q.name, tx, nameY, { size: nameSize, weight: 700, color: st.ink, maxWidth: nameW, minSize: 22 })
     const pillTop = nameY + (tier === 'tight' ? 10 : 14)
-    const pw2 = pill(ctx, q.cond, tx, pillTop, small - 1, q.isNew ? st.newPill : st.otherPill, 'left')
-    let after = tx + pw2 + 10
+    let after = tx + pill(ctx, q.cond, tx, pillTop, small - 1, q.isNew ? st.newPill : st.otherPill, 'left') + 10
     if (q.o.item.pick) after += pill(ctx, 'Recomendada', after, pillTop, small - 1, st.pick, 'left') + 10
-    if (q.color && after + 90 < R - pw - 20) text(ctx, q.color, after, pillTop + (small - 1) * 1.85 * 0.67, { size: small, color: st.soft, maxWidth: R - pw - 24 - after })
+    if (beside) text(ctx, beside, after, pillTop + (small - 1) * 1.85 * 0.67, { size: small, color: st.soft })
+    if (under) text(ctx, under, tx, pillTop + (small - 1) * 1.85 + small * 1.25, { size: small, color: st.soft, maxWidth: nameW })
     y += rh + gap
   }
   if (more) {
@@ -1638,10 +1752,13 @@ function walletOptions(ctx: C, p: Prepared) {
   let fieldsY = fy - 58 - 52 - 46
   const stripY = cy + 160
   const stripH = fieldsY - 164 - 62 - stripY
-  // Sin lugar para el equipo (cuadrado con muchas opciones): el precio queda centrado en lo que hay.
-  if (stripH < 180) fieldsY -= Math.max(0, (stripH + 62 - 20) / 2)
-  const priceY = fieldsY - 64
+  // Sin alto para la franja, el equipo va parado a la derecha del precio; y si ni así entra
+  // (cuadrado con cinco opciones), el precio queda centrado en lo que hay.
+  const beside = stripH < 180 && stripH >= 60 ? front.back ?? front.art : null
+  if (stripH < 60) fieldsY -= Math.max(0, (stripH + 62 - 20) / 2)
+  const priceY = fieldsY - 64 - (beside ? 34 : 0)
   const labelY = priceY - 100
+  let pw = 0
   if (stripH >= 180) {
     ctx.fillStyle = light ? 'rgba(255,255,255,0.35)' : 'rgba(255,255,255,0.06)'
     ctx.fillRect(cx, stripY, cw, stripH)
@@ -1653,13 +1770,22 @@ function walletOptions(ctx: C, p: Prepared) {
       noShadow(ctx)
     }
     if (front.o.item.pick) pill(ctx, 'Recomendada', L, stripY + 22, 21, ['rgba(255,255,255,0.92)', '#111111'], 'left')
-  } else if (front.o.item.pick) {
+  } else if (beside) {
+    const y0 = cy + 146
+    const ah = fieldsY - 50 - y0
+    pw = ah * beside.ratio
+    shadow(ctx, 'rgba(0,0,0,0.3)', 40, 18)
+    image(ctx, beside.img, RR - pw, y0, pw, ah)
+    noShadow(ctx)
+  }
+  if (stripH < 180 && front.o.item.pick) {
     const label = (front.o.tradeIn > 0 ? 'Te queda' : 'Precio').toUpperCase()
     pill(ctx, 'Recomendada', L + measure(ctx, label, 22, 600) + 30, labelY - 27, 20, ['rgba(255,255,255,0.92)', '#111111'], 'left')
   }
   text(ctx, (front.o.tradeIn > 0 ? 'Te queda' : 'Precio').toUpperCase(), L, labelY, { size: 22, weight: 600, color: soft, tracking: 0.06 })
-  text(ctx, pretty(front.o.item.title), RR, labelY, { size: 26, weight: 600, color: soft, align: 'right', maxWidth: cw * 0.6 })
-  text(ctx, usd(front.o.total), L, priceY, { size: 104, weight: 700, color: ink, tracking: -0.035, maxWidth: cw - 112, minSize: 60 })
+  if (beside) text(ctx, pretty(front.o.item.title), L, labelY - 54, { size: 40, weight: 700, color: ink, maxWidth: cw - 112 - pw - 40, minSize: 28 })
+  else text(ctx, pretty(front.o.item.title), RR, labelY, { size: 26, weight: 600, color: soft, align: 'right', maxWidth: cw * 0.6 })
+  text(ctx, usd(front.o.total), L, priceY, { size: 104, weight: 700, color: ink, tracking: -0.035, maxWidth: cw - 112 - (beside ? pw + 40 : 0), minSize: 60 })
   const fields: [string, string][] = [['Estado', front.cond.replace(' · ', ', ')]]
   if (p.input.look.showArs && front.o.totalArs) fields.push(['En pesos', ars(front.o.totalArs)])
   const best = optCuotas(p, front)

@@ -16,10 +16,11 @@ import { useContacts } from '@/lib/data/business'
 import { qk, useAccounts, useFxRate, usePlans, usePromos } from '@/lib/data/core'
 import type { AccountBalance } from '@/lib/db/types'
 import type { DeviceCategory } from '@/lib/domain/devices'
+import { quoteDetail } from '@/lib/domain/quote-auto'
 import { haptic } from '@/lib/haptics'
 import { computeTotals, payUsd, usePos, type Pay, type Totals } from '@/lib/pos/store'
 import { errorMessage, supabase } from '@/lib/supabase/client'
-import { ars, cn, formatPhone, matches, money, num, usd, waLink } from '@/lib/utils'
+import { ars, cn, fold, formatPhone, matches, money, num, usd, waLink } from '@/lib/utils'
 import { AnimatedNumber, Avatar } from '@/components/ui/bits'
 import { Button } from '@/components/ui/button'
 import { Segmented, Stepper } from '@/components/ui/controls'
@@ -289,6 +290,10 @@ function TradeInSheet({ open, onOpenChange }: { open: boolean; onOpenChange: (o:
 }
 
 // ── El ticket ────────────────────────────────────────────────────────────────
+/** En el presupuesto el color va aparte: si se cambia, el nombre no puede seguir diciendo el de antes. */
+const withoutColor = (title: string, color: string | null) =>
+  color && fold(title).endsWith(` ${fold(color)}`) ? title.slice(0, -color.length).trim() : title
+
 /** El ticket vacío: los equipos esperando. */
 const ESPERA = [
   { key: '1', model: 'iPhone 17', color: 'Lavanda' }, { key: '2', model: 'iPhone 17 Pro', color: 'Naranja cósmico' }, { key: '3', model: 'iPhone Air', color: 'Azul cielo' },
@@ -445,7 +450,8 @@ export function Ticket({ onDone, className }: { onDone: (d: SaleDone) => void; c
               draft: {
                 mode: 'total',
                 items: state.lines.map((l) => ({
-                  key: l.key, title: l.title, category: l.category, model: l.model ?? l.title, color: l.color, condition: l.condition, qty: l.qty, unitUsd: l.unitPrice, detail: null,
+                  key: l.key, title: withoutColor(l.title, l.color), category: l.category, model: l.model ?? l.title, color: l.color, condition: l.condition, qty: l.qty,
+                  unitUsd: l.unitPrice, detail: l.kind === 'accessory' ? null : quoteDetail({ color: l.color, condition: l.condition }),
                 })),
                 tradeIn: state.tradeIns[0] ? { title: state.tradeIns[0].title, valueUsd: state.tradeIns.reduce((a, x) => a + x.valueUsd, 0), model: state.tradeIns[0].model, color: state.tradeIns[0].color } : null,
                 discountUsd: t.discount,
