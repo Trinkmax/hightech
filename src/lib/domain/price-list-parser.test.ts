@@ -1159,5 +1159,20 @@ test('toda oferta respeta el contrato de ParsedItem', () => {
   }
 })
 
+test('los modelos y colores de 2026: iPhone Duo, Burdeos, Azul glacial, Morado', () => {
+  const r = parsePriceList([
+    'iPhone 18 Pro 256 burdeos/negro/plata 1480', '18 pro max 512 borgoña glaciar USD 1890', 'iPhone Duo 256 cielo nocturno $2190',
+    'iPhone Duo 512 Blanco estelar 2390', 'iPhone 14 Pro 128 morado oscuro bat 88 590', 'iPhone 14 128 púrpura 480',
+  ].join('\n'))
+  eq(r.items.map((i) => [i.model, i.storage, i.colors, i.price_usd]), [
+    ['iPhone 18 Pro', '256GB', ['Burdeos', 'Negro', 'Plata'], 1480],
+    ['iPhone 18 Pro Max', '512GB', ['Burdeos', 'Azul'], 1890],
+    ['iPhone Duo', '256GB', ['Cielo nocturno'], 2190],
+    ['iPhone Duo', '512GB', ['Blanco estelar'], 2390],
+    ['iPhone 14 Pro', '128GB', ['Violeta'], 590],
+    ['iPhone 14', '128GB', ['Violeta'], 480],
+  ])
+})
+
 console.log(`\n${passed} passed, ${failed} failed (${passed + failed} casos)`)
 if (failed > 0) process.exit(1)

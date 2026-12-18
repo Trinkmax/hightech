@@ -10,8 +10,10 @@ import { useCartQty } from '@/lib/app/order-cart'
 import type { BoardSupplier, ModelGroup, OfferCell, VariantRow } from '@/lib/data/suppliers'
 import { ars, cn, num, usd } from '@/lib/utils'
 import { Pill } from '@/components/ui/controls'
+import { DeviceTile } from '@/components/equipos/device-photo'
+import type { DeviceCategory } from '@/lib/domain/devices'
 import { agregarAlPedido, copiarPrecio } from './acciones'
-import { CONDICION, capitalizar, Movimiento, Punto, tinta } from './comun'
+import { CONDICION, capitalizar, coloresDe, Movimiento, Punto, tinta } from './comun'
 
 const TH =
   'bg-surface px-2 py-2.5 text-right align-bottom text-[12.5px] leading-4 font-medium text-ink-2 shadow-[inset_0_-1px_0_var(--line)]'
@@ -192,9 +194,12 @@ export function TablaPrecios({
                 <th
                   scope="colgroup"
                   colSpan={columns.length + 2}
-                  className="bg-fill-4 px-5 py-1.5 text-left text-[12.5px] leading-4 font-semibold text-ink-2"
+                  className="bg-fill-4 py-1.5 pr-5 pl-3 text-left text-[13.5px] leading-[18px] font-semibold"
                 >
-                  {g.title}
+                  <span className="flex items-center gap-2.5">
+                    <DeviceTile model={g.title} colors={coloresDe(g)} category={g.rows[0]?.category as DeviceCategory} cover size={32} />
+                    {g.title}
+                  </span>
                 </th>
               </tr>
               {g.rows.map((r) => (

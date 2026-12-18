@@ -15,9 +15,11 @@ import { useOrders, useSuppliers, type OrderWithItems } from '@/lib/data/busines
 import { qk } from '@/lib/data/core'
 import { isStocked, setOrderStatus, stockFromOrder, useInvalidate } from '@/lib/data/suppliers'
 import type { PurchaseOrder, SupplierBalance } from '@/lib/db/types'
+import { readDevice } from '@/lib/domain/photos'
 import { haptic } from '@/lib/haptics'
 import { errorMessage } from '@/lib/supabase/client'
 import { cn, dateTime, dayKey, dayLabel, initials, plural, timeAgo, usd, waLink } from '@/lib/utils'
+import { DeviceTile } from '@/components/equipos/device-photo'
 import { Button, IconButton } from '@/components/ui/button'
 import { Pill } from '@/components/ui/controls'
 import { Empty, IconTile, Row, Section, SkeletonRows } from '@/components/ui/list'
@@ -306,8 +308,11 @@ export function HojaPedido({
             <Bloque title="Productos">
               <Grupo>
                 {order.items.map((i) => (
-                  <div key={i.id} className="flex items-start gap-3 px-4 py-3">
-                    <span className="nums w-7 shrink-0 text-[15px] leading-[21px] font-semibold text-ink-2 lg:text-[13.5px] lg:leading-5">{i.qty}×</span>
+                  <div key={i.id} className="flex items-center gap-3 px-4 py-2.5" style={{ '--row-inset': '68px' } as React.CSSProperties}>
+                    <span className="relative shrink-0">
+                      <DeviceTile model={readDevice(i.title)?.model ?? i.title} color={i.color} size={42} />
+                      {i.qty > 1 && <span className="nums absolute -top-1.5 -right-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-ink px-1 text-[11px] leading-none font-semibold text-canvas ring-2 ring-surface">{i.qty}</span>}
+                    </span>
                     <div className="min-w-0 flex-1">
                       <p className="text-[16px] leading-[21px] lg:text-[14px] lg:leading-5">
                         {i.title}

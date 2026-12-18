@@ -10,7 +10,7 @@
 // abajo), se comparte desde el celular o se descarga.
 
 import { useEffect, useMemo, useState } from 'react'
-import { DownloadSimple, PaperPlaneRight, Plus, ShareNetwork, Star, Trash, X } from '@phosphor-icons/react'
+import { DownloadSimple, Palette, PaperPlaneRight, Plus, ShareNetwork, Star, Trash, X } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import { useNow } from '@/lib/app/now'
 import { useOrg } from '@/lib/app/providers'
@@ -24,10 +24,11 @@ import { dayKey, dayPhrase, hhmm, nextClose } from '@/lib/domain/agenda'
 import { findInCatalog, type CatalogEntry } from '@/lib/domain/catalog'
 import type { DeviceCategory } from '@/lib/domain/devices'
 import {
-  conditionLine, FORMATS, isOptions, MAX_OPTIONS, optionTotals, pickPlans, quoteCaption, quoteTotals, TEMPLATES, type QuoteDraft, type QuoteFormat,
+  ACCENT_DEVICE, conditionLine, FORMATS, isOptions, MAX_OPTIONS, optionTotals, pickPlans, quoteCaption, quoteTotals, TEMPLATES, type QuoteDraft, type QuoteFormat,
   type QuoteItem, type QuoteMode, type QuoteTemplate,
 } from '@/lib/domain/presupuesto'
-import { alternativesFor, autoQuote, quoteItemFrom } from '@/lib/domain/quote-auto'
+import { modelColors, photoOf, toneOf } from '@/lib/domain/photos'
+import { alternativesFor, autoQuote, quoteDetail, quoteItemFrom } from '@/lib/domain/quote-auto'
 import { haptic } from '@/lib/haptics'
 import { fontsReady, loadImage, quoteBlob, renderQuote, TEMPLATE_ACCENT, type QuoteOrg, type QuoteRenderInput } from '@/lib/presupuestos/render'
 import { errorMessage } from '@/lib/supabase/client'
@@ -36,13 +37,39 @@ import { Button } from '@/components/ui/button'
 import { Pill, Segmented, Stepper, Switch } from '@/components/ui/controls'
 import { Field, Input, MoneyInput, SearchField, Select } from '@/components/ui/field'
 import { Sheet, useIsDesktop } from '@/components/ui/sheet'
-import { DeviceThumb } from '@/components/equipos/device-art'
+import { ColorPhones, DeviceTile } from '@/components/equipos/device-photo'
 import { TexFace } from '@/components/tex/tex'
 
 type PresupuestoTool = Extract<Tool, { kind: 'presupuesto' }>
 
 /** Colores para elegir rápido (además del de la plantilla). */
 export const ACCENTS = ['#0071e3', '#1d1d1f', '#30b0c7', '#34c759', '#ff9f0a', '#ff375f', '#af52de', '#a2845e']
+
+/**
+ * De dónde sale el color de la imagen: del equipo (un 17 Pro naranja sale sobre
+ * naranja), de la plantilla, o uno fijo del local.
+ */
+export function AccentPicker({ value, onChange, tone, children }: { value: string | null; onChange: (v: string | null) => void; /** El del equipo que se está viendo. */ tone?: string | null; children?: React.ReactNode }) {
+  const pill = (on: boolean) => cn('pressable flex h-10 flex-1 items-center justify-center gap-2 rounded-full px-3 text-[14px] font-semibold lg:h-8 lg:flex-none lg:text-[13px]', on ? 'bg-ink text-canvas' : 'bg-fill-3 text-ink-2')
+  return (
+    // En el celular, los dos automáticos en un renglón y los colores parejos abajo; en la compu, todo seguido.
+    <div className="space-y-3 lg:flex lg:flex-wrap lg:items-center lg:gap-2 lg:space-y-0">
+      <div className="flex gap-2">
+        <button type="button" aria-pressed={value === ACCENT_DEVICE} onClick={() => { haptic('soft'); onChange(ACCENT_DEVICE) }} className={cn(pill(value === ACCENT_DEVICE), 'lg:pl-1.5')}>
+          <span aria-hidden className="size-6 rounded-full shadow-[inset_0_0_0_1px_rgba(127,127,127,0.35)]" style={{ background: tone ?? 'conic-gradient(#e87c3c, #c9a886, #b4c4a8, #a9b9d2, #2f3e5c, #5f3138, #e87c3c)' }} />
+          Del equipo
+        </button>
+        <button type="button" aria-pressed={value === null} onClick={() => { haptic('soft'); onChange(null) }} className={pill(value === null)}>De la plantilla</button>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-x-1 gap-y-2 px-0.5 lg:justify-start lg:gap-2 lg:px-0">
+        {ACCENTS.map((c) => (
+          <button key={c} type="button" aria-label={`Color ${c}`} aria-pressed={value === c} onClick={() => { haptic('soft'); onChange(c) }} className={cn('pressable size-9 rounded-full ring-offset-2 ring-offset-surface lg:size-8', value === c ? 'ring-2 ring-tint' : 'ring-1 ring-line')} style={{ background: c }} />
+        ))}
+        {children}
+      </div>
+    </div>
+  )
+}
 
 const conditionText = (c: string | null | undefined) => (c === 'used' ? 'Usado' : c === 'cpo' ? 'Reacondicionado' : c === 'openbox' ? 'Caja abierta' : 'Sellado')
 
@@ -58,7 +85,7 @@ function seed(tool: PresupuestoTool, catalog: CatalogEntry[]): { items: QuoteIte
 }
 
 /** El logo como imagen local (bajada una vez): así el canvas no queda «contaminado» y se puede exportar. */
-function useLogoImage(url: string | null): { img: HTMLImageElement | null; ratio: number } {
+export function useLogoImage(url: string | null): { img: HTMLImageElement | null; ratio: number } {
   const [state, setState] = useState<{ url: string | null; img: HTMLImageElement | null; ratio: number }>({ url: null, img: null, ratio: 1 })
   useEffect(() => {
     if (!url) return
@@ -97,7 +124,7 @@ function CatalogPicker({ onPick, onClose }: { onPick: (e: CatalogEntry) => void;
       <div className="mt-1 max-h-[300px] overflow-y-auto overscroll-contain">
         {unique.map((e) => (
           <button key={e.key} type="button" onClick={() => onPick(e)} className="flex w-full items-center gap-3 rounded-[14px] px-2 py-2 text-left hoverable:hover:bg-fill-3 active:bg-fill-3">
-            <DeviceThumb model={e.model} color={e.stockColors[0] ?? e.offerColors[0]} category={e.category as DeviceCategory} className="h-9 w-7 shrink-0" />
+            <DeviceTile model={e.model ?? e.label} color={e.stockColors[0] ?? e.offerColors[0]} colors={e.stockColors.length ? e.stockColors : e.offerColors} category={e.category as DeviceCategory} size={40} />
             <span className="min-w-0 flex-1">
               <span className="block truncate text-[15px] font-medium lg:text-[13.5px]">{e.label}</span>
               <span className="mt-0.5 flex gap-1.5">{e.condition !== 'new' && <Pill color="orange">{conditionText(e.condition)}</Pill>}</span>
@@ -149,6 +176,8 @@ export function PresupuestoSheet({ tool, open, onOpenChange }: { tool: Presupues
   const [accent, setAccent] = useState<string | null>(baseLook.accent)
   const [showArs, setShowArs] = useState(baseLook.showArs)
   const [showCuotas, setShowCuotas] = useState(baseLook.showCuotas)
+  /** El renglón al que se le está eligiendo el color. */
+  const [coloring, setColoring] = useState<string | null>(null)
   const [picking, setPicking] = useState(!first && !(tool.texts?.length || tool.wants))
   const [busy, setBusy] = useState<null | 'send' | 'share'>(null)
   // La hoja monta su contenido un momento después de abrirse: el canvas se guarda cuando aparece.
@@ -205,6 +234,9 @@ export function PresupuestoSheet({ tool, open, onOpenChange }: { tool: Presupues
   const ready = items.length > 0 && totals.subtotal > 0
   const alternatives = asOptions || mode === 'options' ? alternativesFor(catalog, items) : []
   const full = asOptions && items.length >= MAX_OPTIONS
+  /** El tono del equipo que manda (el recomendado, si hay opciones). */
+  const star = (asOptions ? items.find((i) => i.pick) : null) ?? items[0]
+  const deviceTone = star ? toneOf(star.model ?? star.title, star.color) : null
 
   /** Guarda el presupuesto (le da el número) y arma la imagen final. */
   const finalize = async () => {
@@ -283,7 +315,7 @@ export function PresupuestoSheet({ tool, open, onOpenChange }: { tool: Presupues
     <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 lg:-mx-0 lg:flex-wrap lg:px-0">
       {TEMPLATES.map((t) => {
         const on = t.key === template
-        const color = accent ?? TEMPLATE_ACCENT[t.key]
+        const color = (accent === ACCENT_DEVICE ? deviceTone : accent) ?? TEMPLATE_ACCENT[t.key]
         return (
           <button
             key={t.key}
@@ -324,64 +356,94 @@ export function PresupuestoSheet({ tool, open, onOpenChange }: { tool: Presupues
         </p>
         <div className="space-y-2">
           {items.map((it, i) => (
-            <div key={it.key} className={cn('flex items-center gap-3 rounded-[18px] bg-fill-4 p-2.5 pr-2 animate-pop', mode === 'options' && it.pick && 'shadow-[inset_0_0_0_2px_var(--tint)]')}>
-              <DeviceThumb model={it.model ?? it.title} color={it.color} category={it.category as DeviceCategory} className="h-12 w-9 shrink-0" />
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-[15px] leading-5 font-medium lg:text-[13.5px]">
-                  {mode === 'options' && items.length > 1 && <span className="nums mr-1 text-ink-3">{i + 1}.</span>}
-                  {it.title}
-                </p>
-                <p className="truncate text-[12.5px] leading-4 text-ink-2">
-                  {mode === 'options' ? [conditionLine(it), it.color].filter(Boolean).join(' · ') : it.detail}
-                </p>
-                <div className="mt-1.5 flex flex-wrap items-center gap-2">
-                  {mode === 'total' && <Stepper value={it.qty} onChange={(q) => setItem(it.key, { qty: q })} min={1} max={20} className="!h-8" />}
-                  <MoneyInput value={it.unitUsd} onChange={(v) => setItem(it.key, { unitUsd: v })} className="!h-8 w-[128px] !px-3 [&_input]:!text-[15px]" />
-                  {mode === 'options' && (
-                    <Select
-                      aria-label="Estado"
-                      value={it.condition ?? 'new'}
-                      onChange={(e) => setItem(it.key, { condition: e.target.value })}
-                      className="!h-8 w-auto !rounded-full !pr-8 !pl-3 !text-[14px] lg:!text-[13px]"
-                    >
-                      <option value="new">Nuevo</option>
-                      <option value="used">Usado</option>
-                      <option value="cpo">Reacondicionado</option>
-                      <option value="openbox">Caja abierta</option>
-                    </Select>
-                  )}
-                  {mode === 'options' && it.condition === 'used' && (
-                    <label className="flex h-8 items-center gap-1 rounded-full bg-fill-3 pr-3 pl-3 text-[14px] text-ink-2 lg:text-[13px]">
-                      Batería
-                      <input
-                        inputMode="numeric"
-                        value={it.battery ?? ''}
-                        onChange={(e) => {
-                          const v = Number(e.target.value.replace(/\D/g, '').slice(0, 3))
-                          setItem(it.key, { battery: v ? Math.min(100, v) : null })
-                        }}
-                        placeholder="—"
-                        className="nums w-8 bg-transparent text-right font-semibold text-ink outline-none"
-                        aria-label="Batería en porcentaje"
-                      />
-                      %
-                    </label>
-                  )}
-                </div>
-              </div>
-              <div className="flex shrink-0 flex-col items-center">
-                {mode === 'options' && items.length > 1 && (
+            <div key={it.key} className={cn('rounded-[18px] bg-fill-4 p-2.5 animate-pop', mode === 'options' && it.pick && 'shadow-[inset_0_0_0_2px_var(--tint)]')}>
+              <div className="flex items-center gap-3">
+                {/* La foto es la que sale en la imagen: se toca para cambiarle el color. */}
+                {modelColors(it.model).length > 1 && photoOf(it.model, it.color) ? (
                   <button
                     type="button"
-                    aria-pressed={!!it.pick}
-                    aria-label={it.pick ? 'Dejar de recomendar' : 'Recomendar esta opción'}
-                    onClick={() => { haptic('soft'); togglePick(it.key) }}
-                    className={cn('pressable grid size-9 place-items-center rounded-full hoverable:hover:bg-fill-3', it.pick ? 'text-sys-yellow' : 'text-ink-3')}
+                    aria-expanded={coloring === it.key}
+                    aria-label={`Cambiar el color${it.color ? ` (${it.color})` : ''}`}
+                    title="Cambiar el color"
+                    onClick={() => { haptic('soft'); setColoring((k) => (k === it.key ? null : it.key)) }}
+                    className={cn('pressable relative rounded-[14px]', coloring === it.key && 'ring-2 ring-tint')}
                   >
-                    <Star size={18} weight={it.pick ? 'fill' : 'regular'} />
+                    <DeviceTile model={it.model} color={it.color} category={it.category as DeviceCategory} cover size={52} />
+                    <span className="absolute -right-1 -bottom-1 grid size-[20px] place-items-center rounded-full bg-surface text-ink-2 shadow-[0_1px_4px_rgba(0,0,0,0.25)]"><Palette size={12} weight="fill" /></span>
                   </button>
+                ) : (
+                  <DeviceTile model={it.model ?? it.title} color={it.color} category={it.category as DeviceCategory} cover size={52} />
                 )}
-                <button type="button" aria-label="Quitar" onClick={() => setItems((xs) => xs.filter((x) => x.key !== it.key))} className="pressable grid size-9 place-items-center rounded-full text-ink-3 hoverable:hover:bg-fill-3"><Trash size={16} /></button>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[15px] leading-5 font-medium lg:text-[13.5px]">
+                    {mode === 'options' && items.length > 1 && <span className="nums mr-1 text-ink-3">{i + 1}.</span>}
+                    {it.title}
+                  </p>
+                  <p className="truncate text-[12.5px] leading-4 text-ink-2">
+                    {mode === 'options' ? [conditionLine(it), it.color].filter(Boolean).join(' · ') : it.detail}
+                  </p>
+                </div>
+                <div className="-mr-1 flex shrink-0 items-center">
+                  {mode === 'options' && items.length > 1 && (
+                    <button
+                      type="button"
+                      aria-pressed={!!it.pick}
+                      aria-label={it.pick ? 'Dejar de recomendar' : 'Recomendar esta opción'}
+                      title={it.pick ? 'Dejar de recomendar' : 'Recomendar'}
+                      onClick={() => { haptic('soft'); togglePick(it.key) }}
+                      className={cn('pressable grid size-9 place-items-center rounded-full hoverable:hover:bg-fill-3', it.pick ? 'text-sys-yellow' : 'text-ink-3')}
+                    >
+                      <Star size={18} weight={it.pick ? 'fill' : 'regular'} />
+                    </button>
+                  )}
+                  <button type="button" aria-label="Quitar" onClick={() => setItems((xs) => xs.filter((x) => x.key !== it.key))} className="pressable grid size-9 place-items-center rounded-full text-ink-3 hoverable:hover:bg-fill-3"><Trash size={16} /></button>
+                </div>
+              </div>
+
+              {coloring === it.key && (
+                <ColorPhones
+                  model={it.model}
+                  category={it.category as DeviceCategory}
+                  value={it.color ?? null}
+                  onChange={(color) => setItem(it.key, { color, detail: quoteDetail({ ...it, color }) })}
+                  className="!mx-0 mt-2.5 animate-fade !px-0"
+                />
+              )}
+
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                <MoneyInput value={it.unitUsd} onChange={(v) => setItem(it.key, { unitUsd: v })} className="!h-8 w-[112px] !gap-1.5 !px-3 [&_input]:!text-[15px]" />
+                {mode === 'total' && <Stepper value={it.qty} onChange={(q) => setItem(it.key, { qty: q })} min={1} max={20} className="!h-8" />}
+                {mode === 'options' && (
+                  <Select
+                    aria-label="Estado"
+                    value={it.condition ?? 'new'}
+                    onChange={(e) => setItem(it.key, { condition: e.target.value, detail: quoteDetail({ ...it, condition: e.target.value }) })}
+                    className="!h-8 w-auto field-sizing-content !rounded-full !pr-8 !pl-3 !text-[14px] lg:!text-[13px]"
+                  >
+                    <option value="new">Nuevo</option>
+                    <option value="used">Usado</option>
+                    <option value="cpo">Reacondicionado</option>
+                    <option value="openbox">Caja abierta</option>
+                  </Select>
+                )}
+                {mode === 'options' && it.condition === 'used' && (
+                  <label className="flex h-8 items-center gap-1 rounded-full bg-fill-3 px-3 text-[14px] text-ink-2 lg:text-[13px]">
+                    Batería
+                    <input
+                      inputMode="numeric"
+                      value={it.battery ?? ''}
+                      onChange={(e) => {
+                        const v = Number(e.target.value.replace(/\D/g, '').slice(0, 3))
+                        const battery = v ? Math.min(100, v) : null
+                        setItem(it.key, { battery, detail: quoteDetail({ ...it, battery }) })
+                      }}
+                      placeholder="—"
+                      className="nums w-7 bg-transparent text-right font-semibold text-ink outline-none"
+                      aria-label="Batería en porcentaje"
+                    />
+                    %
+                  </label>
+                )}
               </div>
             </div>
           ))}
@@ -415,7 +477,7 @@ export function PresupuestoSheet({ tool, open, onOpenChange }: { tool: Presupues
         <h3 className="mb-2 px-1 text-[15px] leading-5 font-semibold lg:text-[13.5px]">Entrega un equipo</h3>
         {tradeIn ? (
           <div className="flex items-center gap-3 rounded-[18px] bg-[color-mix(in_srgb,var(--green)_10%,transparent)] p-2.5 pr-3">
-            <DeviceThumb model={tradeIn.model ?? tradeIn.title} color={tradeIn.color} category={(tradeIn.category ?? 'iphone') as DeviceCategory} className="h-12 w-9 shrink-0 opacity-80" />
+            <DeviceTile model={tradeIn.model ?? tradeIn.title} color={tradeIn.color} category={(tradeIn.category ?? 'iphone') as DeviceCategory} cover size={58} />
             <div className="min-w-0 flex-1">
               <p className="truncate text-[15px] leading-5 font-medium lg:text-[13.5px]">{tradeIn.title}</p>
               {tradeIn.detail && <p className="truncate text-[12.5px] leading-4 text-ink-2">{tradeIn.detail}</p>}
@@ -443,19 +505,7 @@ export function PresupuestoSheet({ tool, open, onOpenChange }: { tool: Presupues
         <h3 className="px-1 text-[15px] leading-5 font-semibold lg:text-[13.5px]">Cómo se ve</h3>
         {templatePicker}
         <Segmented value={format} onChange={setFormat} options={FORMATS.map((f) => ({ value: f.key, label: f.name }))} />
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setAccent(null)}
-            aria-pressed={accent === null}
-            className={cn('pressable h-8 rounded-full px-3 text-[13px] font-semibold', accent === null ? 'bg-ink text-canvas' : 'bg-fill-3 text-ink-2')}
-          >
-            De la plantilla
-          </button>
-          {ACCENTS.map((c) => (
-            <button key={c} type="button" aria-label={`Color ${c}`} aria-pressed={accent === c} onClick={() => { haptic('soft'); setAccent(c) }} className={cn('pressable size-8 rounded-full ring-offset-2 ring-offset-surface', accent === c ? 'ring-2 ring-tint' : 'ring-1 ring-line')} style={{ background: c }} />
-          ))}
-        </div>
+        <AccentPicker value={accent} onChange={setAccent} tone={deviceTone} />
         <div className="card rows overflow-hidden !bg-fill-4">
           <label className="flex min-h-12 items-center justify-between gap-3 px-4 lg:min-h-10">
             <span className="text-[15px] lg:text-[13.5px]">Precio en pesos{fx > 0 ? ` (dólar $ ${num(fx)})` : ''}</span>

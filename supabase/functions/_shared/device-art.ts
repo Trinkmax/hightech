@@ -104,11 +104,13 @@ function lens(cx: number, cy: number, r: number, id: (s: string) => string, brok
     n('circle', { cx: cx + r * 0.1, cy: cy + r * 0.12, r: r * 0.12, fill: '#6c4cff', fillOpacity: 0.35 }),
     n('ellipse', { cx: cx - r * 0.24, cy: cy - r * 0.28, rx: r * 0.17, ry: r * 0.1, fill: '#fff', fillOpacity: 0.55, transform: `rotate(-35 ${cx - r * 0.24} ${cy - r * 0.28})` }),
   ]
-  if (broken) {
-    const d = `M${cx - r * 0.7} ${cy - r * 0.2} L${cx - r * 0.1} ${cy + r * 0.05} L${cx + r * 0.35} ${cy - r * 0.55} M${cx - r * 0.1} ${cy + r * 0.05} L${cx + r * 0.15} ${cy + r * 0.7} M${cx - r * 0.1} ${cy + r * 0.05} L${cx + r * 0.72} ${cy + r * 0.15}`
-    out.push(n('path', { d, fill: 'none', stroke: '#fff', strokeOpacity: 0.85, strokeWidth: 0.9, strokeLinecap: 'round' }))
-  }
+  if (broken) out.push(lensCrack(cx, cy, r, 0.9))
   return out
+}
+
+function lensCrack(cx: number, cy: number, r: number, width: number): ArtNode {
+  const d = `M${cx - r * 0.7} ${cy - r * 0.2} L${cx - r * 0.1} ${cy + r * 0.05} L${cx + r * 0.35} ${cy - r * 0.55} M${cx - r * 0.1} ${cy + r * 0.05} L${cx + r * 0.15} ${cy + r * 0.7} M${cx - r * 0.1} ${cy + r * 0.05} L${cx + r * 0.72} ${cy + r * 0.15}`
+  return n('path', { d, fill: 'none', stroke: '#fff', strokeOpacity: 0.85, strokeWidth: width, strokeLinecap: 'round' })
 }
 
 const flash = (cx: number, cy: number, r: number): ArtNode[] => [
@@ -117,8 +119,11 @@ const flash = (cx: number, cy: number, r: number): ArtNode[] => [
 ]
 const dot = (cx: number, cy: number, r: number, fill = '#0c0c0e'): ArtNode => n('circle', { cx, cy, r, fill })
 
-/** Una telaraña de vidrio roto: rayos quebrados y anillos cortados. Determinística (mismo dibujo siempre). */
-function crack(cx: number, cy: number, reach: number, opacity = 0.8): ArtNode[] {
+/**
+ * Una telaraña de vidrio roto: rayos quebrados y anillos cortados. Determinística (mismo dibujo siempre).
+ * `bold`: más grosor y astillas que brillan, para que se vea encima de una foto.
+ */
+function crack(cx: number, cy: number, reach: number, opacity = 0.8, bold = false): ArtNode[] {
   const rays: string[] = []
   const angles = [8, 47, 83, 121, 158, 197, 236, 268, 304, 337]
   angles.forEach((deg, i) => {
@@ -145,15 +150,29 @@ function crack(cx: number, cy: number, reach: number, opacity = 0.8): ArtNode[] 
     })
   }
   const all = [...rays, ...rings].join(' ')
+  const chips: ArtNode[] = []
+  if (bold) {
+    angles.forEach((deg, i) => {
+      const a1 = (deg * Math.PI) / 180
+      const a2 = ((angles[(i + 1) % angles.length] + (i === angles.length - 1 ? 360 : 0)) * Math.PI) / 180
+      const r1 = reach * (0.2 + ((i * 41) % 17) / 100)
+      const r2 = reach * (0.18 + ((i * 23) % 19) / 100)
+      chips.push(n('path', {
+        d: `M${cx} ${cy} L${(cx + Math.cos(a1) * r1).toFixed(1)} ${(cy + Math.sin(a1) * r1).toFixed(1)} L${(cx + Math.cos(a2) * r2).toFixed(1)} ${(cy + Math.sin(a2) * r2).toFixed(1)} Z`,
+        fill: i % 3 === 1 ? '#000' : '#fff', fillOpacity: i % 3 === 1 ? 0.28 : 0.1 + ((i * 7) % 5) * 0.05,
+      }))
+    })
+  }
   return [
-    n('path', { d: all, fill: 'none', stroke: '#000', strokeOpacity: opacity * 0.35, strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round', transform: 'translate(0.7 0.9)' }),
-    n('path', { d: all, fill: 'none', stroke: '#fff', strokeOpacity: opacity, strokeWidth: 0.95, strokeLinecap: 'round', strokeLinejoin: 'round' }),
-    n('circle', { cx, cy, r: 3.2, fill: '#fff', fillOpacity: opacity * 0.9 }),
+    ...chips,
+    n('path', { d: all, fill: 'none', stroke: '#000', strokeOpacity: opacity * (bold ? 0.55 : 0.35), strokeWidth: bold ? 3 : 1.6, strokeLinecap: 'round', strokeLinejoin: 'round', transform: 'translate(0.7 0.9)' }),
+    n('path', { d: all, fill: 'none', stroke: '#fff', strokeOpacity: opacity, strokeWidth: bold ? 1.7 : 0.95, strokeLinecap: 'round', strokeLinejoin: 'round' }),
+    n('circle', { cx, cy, r: bold ? 4.4 : 3.2, fill: '#fff', fillOpacity: opacity * 0.9 }),
   ]
 }
 
 /** Rayones finos y paralelos, como los que deja un bolsillo con llaves. */
-function scratches(x: number, y: number, w: number, h: number, count: number, opacity: number): ArtNode {
+function scratches(x: number, y: number, w: number, h: number, count: number, opacity: number, width = 0.7): ArtNode {
   let d = ''
   for (let i = 0; i < count; i++) {
     const sx = x + ((i * 47) % 100) / 100 * w
@@ -162,12 +181,77 @@ function scratches(x: number, y: number, w: number, h: number, count: number, op
     const a = ((-28 + ((i * 17) % 18)) * Math.PI) / 180
     d += `M${sx.toFixed(1)} ${sy.toFixed(1)} l${(Math.cos(a) * len).toFixed(1)} ${(Math.sin(a) * len).toFixed(1)} `
   }
-  return n('path', { d, fill: 'none', stroke: '#fff', strokeOpacity: opacity, strokeWidth: 0.7, strokeLinecap: 'round' })
+  return n('path', { d, fill: 'none', stroke: '#fff', strokeOpacity: opacity, strokeWidth: width, strokeLinecap: 'round' })
 }
 
 // ── iPhone ───────────────────────────────────────────────────────────────────
 const PW = 220
 const PH = 452
+
+/** Las zonas que se pueden tocar en un teléfono, en el orden en que se apilan. */
+function phoneHits(camera: CameraLayout, view: 'back' | 'front', R: number): Art['hits'] {
+  const clear = { fill: 'transparent' }
+  const hits: Art['hits'] = [
+    { part: 'frame', node: n('rect', { x: 2, y: 2, width: PW - 4, height: PH - 4, rx: R + 8, ...clear, stroke: 'transparent', strokeWidth: 22 }) },
+    { part: 'buttons', node: n('g', {}, [n('rect', { x: 0, y: 84, width: 18, height: 150, ...clear }), n('rect', { x: PW - 18, y: 84, width: 18, height: 150, ...clear })]) },
+  ]
+  if (view === 'front') return [...hits, { part: 'screen', node: n('rect', { x: 20, y: 20, width: PW - 40, height: PH - 40, rx: R - 9, ...clear }) }]
+  const cam = camera === 'plateau' || camera === 'bar'
+    ? n('rect', { x: 14, y: 14, width: PW - 28, height: camera === 'bar' ? 80 : 126, rx: 30, ...clear })
+    : n('rect', { x: 18, y: 18, width: camera === 'pro' ? 112 : camera === 'se' ? 50 : 94, height: camera === 'pill' ? 110 : camera === 'pro' ? 112 : 94, rx: 24, ...clear })
+  return [...hits, { part: 'back', node: n('rect', { x: 18, y: 150, width: PW - 36, height: PH - 170, rx: 26, ...clear }) }, { part: 'camera', node: cam }]
+}
+
+/** Dónde está la lente principal de cada cámara (para rajarla en la foto). */
+const MAIN_LENS: Record<CameraLayout, [cx: number, cy: number, r: number]> = {
+  pro: [51, 51, 20], plateau: [50, 51, 21], bar: [53, 52, 21], pill: [48, 48, 19], 'dual-v': [47, 47, 18], 'dual-d': [44, 44, 18], single: [46, 47, 20], se: [40, 40, 13],
+}
+
+/** El cuerpo del teléfono dentro del dibujo: con esto la capa de daños calza justo sobre la foto. */
+export const PHONE_BODY = { x: 9, y: 9, w: PW - 18, h: PH - 18 }
+
+/**
+ * Sólo los daños y las zonas tocables, para ponerlos encima de la foto real
+ * (components/equipos/inspector.tsx). Mismas medidas que el dibujo.
+ */
+export function phoneOverlay(spec: { model?: string | null; view: 'back' | 'front'; damage?: Damage; id?: string }): Art {
+  const camera = findModel(spec.model)?.camera ?? 'dual-d'
+  const dmg = spec.damage ?? {}
+  const prefix = (spec.id ?? 'capa').replace(/[^a-zA-Z0-9_-]/g, '')
+  const id = (s: string) => `${prefix}-${s}`
+  const R = 36
+  const defs: ArtNode[] = [
+    radial(id('mancha'), [[0, '#000', 0.95], [0.6, '#000', 0.7], [1, '#000', 0]], 0.5, 0.5, 0.5),
+    n('clipPath', { id: id('cuerpo') }, [n('rect', { x: 12, y: 12, width: PW - 24, height: PH - 24, rx: R })]),
+    n('clipPath', { id: id('pantalla') }, [n('rect', { x: 18, y: 18, width: PW - 36, height: PH - 36, rx: R - 6 })]),
+  ]
+  const harm: ArtNode[] = []
+  if (spec.view === 'back') {
+    if (dmg.back === 'detalles') harm.push(scratches(34, 170, 150, 220, 9, 0.75, 1.5))
+    if (dmg.back === 'rota') harm.push(...crack(132, 300, 130, 0.9, true))
+    if (dmg.lens) harm.push(lensCrack(...MAIN_LENS[camera], 2))
+  } else {
+    if (dmg.screen === 'detalles') harm.push(scratches(40, 110, 140, 250, 6, 0.8, 1.5))
+    if (dmg.screen === 'marcada') harm.push(scratches(30, 70, 160, 330, 15, 0.85, 1.6))
+    if (dmg.screen === 'manchas') {
+      harm.push(n('ellipse', { cx: 140, cy: 300, rx: 62, ry: 76, fill: `url(#${id('mancha')})` }))
+      harm.push(n('rect', { x: 64, y: 18, width: 3, height: PH - 36, fill: '#39ff88', fillOpacity: 0.95 }))
+      harm.push(n('rect', { x: 152, y: 18, width: 2, height: PH - 36, fill: '#ff4fd8', fillOpacity: 0.85 }))
+    }
+    if (dmg.screen === 'rota') harm.push(...crack(138, 300, 170, 0.95, true))
+  }
+  const body: ArtNode[] = harm.length ? [n('g', { clipPath: `url(#${id(spec.view === 'back' ? 'cuerpo' : 'pantalla')})` }, harm)] : []
+  // El marco: rayitas o golpes, en una esquina de cada lado.
+  if (dmg.frame === 'detalles') {
+    body.push(n('path', { d: `M12 ${PH - 78} l0 16 M${PW - 12} 120 l0 12 M64 ${PH - 11} l16 0`, stroke: '#fff', strokeOpacity: 0.95, strokeWidth: 3, strokeLinecap: 'round' }))
+  }
+  if (dmg.frame === 'golpes') {
+    const d = `M11 ${PH - 66} q2 14 12 26 M${PW - 36} 12 q13 3 22 17`
+    body.push(n('path', { d, fill: 'none', stroke: '#000', strokeOpacity: 0.6, strokeWidth: 8, strokeLinecap: 'round' }))
+    body.push(n('path', { d, fill: 'none', stroke: '#d9d4cc', strokeWidth: 3.4, strokeLinecap: 'round', strokeDasharray: '7 3 4 2' }))
+  }
+  return { w: PW, h: PH, defs, body, hits: phoneHits(camera, spec.view, R) }
+}
 
 function defaultColor(model: DeviceModel | null, category: DeviceCategory): string {
   if (model?.camera === 'pro' || model?.camera === 'plateau') return '#bdb6aa'
@@ -310,18 +394,7 @@ function phone(model: DeviceModel | null, color: string, view: 'back' | 'front',
     body.push(n('circle', { cx: 18, cy: PH - 40, r: 3, fill: lighten(frame, 0.5) }))
   }
 
-  // Zonas tocables.
-  hits.push({ part: 'frame', node: n('rect', { x: 2, y: 2, width: PW - 4, height: PH - 4, rx: R + 8, fill: 'transparent', stroke: 'transparent', strokeWidth: 22 }) })
-  hits.push({ part: 'buttons', node: n('g', {}, [n('rect', { x: 0, y: 84, width: 18, height: 150, fill: 'transparent' }), n('rect', { x: PW - 18, y: 84, width: 18, height: 150, fill: 'transparent' })]) })
-  if (view === 'back') {
-    hits.push({ part: 'back', node: n('rect', { x: 18, y: 150, width: PW - 36, height: PH - 170, rx: 26, fill: 'transparent' }) })
-    const cam = camera === 'plateau' || camera === 'bar'
-      ? n('rect', { x: 14, y: 14, width: PW - 28, height: camera === 'bar' ? 80 : 126, rx: 30, fill: 'transparent' })
-      : n('rect', { x: 18, y: 18, width: camera === 'pro' ? 112 : camera === 'se' ? 50 : 94, height: camera === 'pill' ? 110 : camera === 'pro' ? 112 : 94, rx: 24, fill: 'transparent' })
-    hits.push({ part: 'camera', node: cam })
-  } else {
-    hits.push({ part: 'screen', node: n('rect', { x: 20, y: 20, width: PW - 40, height: PH - 40, rx: R - 9, fill: 'transparent' }) })
-  }
+  hits.push(...phoneHits(camera, view, R))
   return { w: PW, h: PH, defs, body, hits }
 }
 

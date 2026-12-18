@@ -22,7 +22,10 @@ import { haptic } from '@/lib/haptics'
 import { cn, fold } from '@/lib/utils'
 import { TurnoDetalle } from '@/components/agenda/turno-detalle'
 import { CONFIRMATION_TEXT, confirmationOf, TurnoTicks } from '@/components/agenda/piezas'
+import { DeviceTile } from '@/components/equipos/device-photo'
 import { TexFace } from '@/components/tex/tex'
+import type { DeviceCategory } from '@/lib/domain/devices'
+import { photoOf } from '@/lib/domain/photos'
 import { nameOf } from './piezas'
 
 const TURNO = /\bturno|pasar por|paso (?:hoy|mañana|manana|el)|a que hora (?:puedo|abren)|que horario|horarios?\b|cuando puedo (?:ir|pasar)|ir al local|voy (?:hoy|mañana|manana)|retirar|lo paso a buscar/
@@ -35,6 +38,10 @@ function customerTexts(conversation: Conversation, messages: Message[] | undefin
   const waiting = inbound.filter((m) => Date.parse(m.created_at) >= since)
   return (waiting.length ? waiting : inbound.slice(-3)).map((m) => m.body as string).slice(-6)
 }
+
+/** El equipo del que se habla, en vez de un ícono (si hay foto de ese modelo). */
+const chipPhoto = (model: string | null | undefined, color: string | null | undefined, category?: string) =>
+  photoOf(model, color) ? <DeviceTile model={model} color={color} category={category as DeviceCategory} cover size={28} className="-ml-2 !rounded-full lg:-ml-2.5" /> : null
 
 export function ToolChips({ conversation, messages }: { conversation: Conversation; messages: Message[] | undefined }) {
   const { catalog } = useCatalog()
@@ -51,16 +58,25 @@ export function ToolChips({ conversation, messages }: { conversation: Conversati
     if (detected.model || conversation.intent === 'canje' || /\b(canje|parte de pago|toman mi|entrego mi)\b/.test(all)) {
       out.push({
         key: 'tasar', label: detected.model ? `Tasar su ${detected.model}` : 'Tasar su usado',
-        icon: <Scales size={15} weight="bold" />, run: () => openTool({ kind: 'tasar', ...target, detected: { ...detected, wants: detected.wants ?? product?.label ?? null } }),
+        icon: chipPhoto(detected.model, null) ?? <Scales size={15} weight="bold" />, run: () => openTool({ kind: 'tasar', ...target, detected: { ...detected, wants: detected.wants ?? product?.label ?? null } }),
+      })
+    }
+    // «¿En qué colores?»: los que hay hoy de ese modelo, con sus fotos (y de la capacidad que nombró, si nombró una).
+    const gb = product?.storage ? parseInt(product.storage, 10) : 0
+    if (product?.model && photoOf(product.model, null) && /\bcolor(es)?\b/.test(all)) {
+      out.push({
+        key: 'colores', label: `Colores del ${product.model.replace(/^iPhone (?=\d)/, '')}`,
+        icon: <DeviceTile model={product.model} colors={product.stockColors.concat(product.offerColors)} category={product.category as DeviceCategory} cover size={28} className="-ml-2 !rounded-full lg:-ml-2.5" />,
+        run: () => openTool({ kind: 'colores', ...target, model: product.model, storage: gb && new RegExp(`\\b${gb}\\s*(gb|tb|gigas?)?\\b`).test(all) ? product.storage : null }),
       })
     }
     // El presupuesto ya armado con lo que pidió: nuevo, usado y otra capacidad (o los dos modelos que nombró).
     const auto = product ? autoQuote(catalog, texts) : null
-    if (auto && !(detected.model && out.length)) {
+    if (auto && !detected.model) {
       out.push({
         key: 'presu',
         label: auto.mode === 'options' ? `Presupuesto · ${auto.items.length} opciones` : `Presupuesto: ${auto.items[0].title}`,
-        icon: <Receipt size={15} weight="bold" />,
+        icon: chipPhoto(auto.items[0].model, auto.items[0].color, auto.items[0].category) ?? <Receipt size={15} weight="bold" />,
         run: () => openTool({ kind: 'presupuesto', ...target, draft: { items: auto.items, mode: auto.mode }, texts }),
       })
     }
@@ -73,8 +89,10 @@ export function ToolChips({ conversation, messages }: { conversation: Conversati
 
   if (!chips.length) return null
   return (
-    <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto animate-rise">
-      <span className="glass glass-clear grid size-9 shrink-0 place-items-center rounded-full" title="Tex sugiere">
+    // De borde a borde: si no entran, se deslizan (nunca quedan cortadas contra el teclado).
+    <div className="no-scrollbar -mx-2.5 flex items-center gap-1.5 overflow-x-auto px-2.5 animate-rise lg:mx-0 lg:px-0">
+      {/* En el celular, con dos sugerencias, la cara de Tex deja el lugar: abajo ya firma la respuesta. */}
+      <span className={cn('glass glass-clear size-9 shrink-0 place-items-center rounded-full lg:grid', chips.length > 1 ? 'hidden' : 'grid')} title="Tex sugiere">
         <TexFace size={14} label="Tex sugiere" />
       </span>
       {chips.map((c) => (
@@ -82,7 +100,7 @@ export function ToolChips({ conversation, messages }: { conversation: Conversati
           key={c.key}
           type="button"
           onClick={() => { haptic('tick'); c.run() }}
-          className="glass glass-thick pressable flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-[14px] font-semibold text-ink lg:h-8 lg:text-[13px]"
+          className="glass glass-thick pressable flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-[13.5px] font-semibold whitespace-nowrap text-ink lg:h-8 lg:px-3.5 lg:text-[13px]"
         >
           <span className="text-tint">{c.icon}</span>
           {c.label}

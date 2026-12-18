@@ -7,7 +7,7 @@
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowBendUpRight, ArrowDown, CalendarPlus, CaretLeft, Check, CurrencyDollar, DotsThree, File as FileIcon, Image as ImageIcon, Lightning, Microphone,
-  Paperclip, PaperPlaneRight, Plus, Receipt, Scales, SidebarSimple, Sparkle, Tag as TagIcon, Truck, VideoCamera, X,
+  Palette, Paperclip, PaperPlaneRight, Plus, Receipt, Scales, SidebarSimple, Sparkle, Tag as TagIcon, Truck, VideoCamera, X,
 } from '@phosphor-icons/react'
 import Link from 'next/link'
 import { toast } from 'sonner'
@@ -17,6 +17,7 @@ import { fileSize, prepareAttachment, type OutgoingMedia } from '@/lib/data/medi
 import { useOffline } from '@/lib/data/settings'
 import type { Conversation, Message } from '@/lib/db/types'
 import { findInCatalog, type CatalogEntry } from '@/lib/domain/catalog'
+import type { DeviceCategory } from '@/lib/domain/devices'
 import { installmentQuote, usdToArs } from '@/lib/domain/pricing'
 import { suggestReply } from '@/lib/domain/quick-draft'
 import { useNow } from '@/lib/app/now'
@@ -29,6 +30,7 @@ import { GlassButton, Spinner } from '@/components/ui/button'
 import { Pill } from '@/components/ui/controls'
 import { SearchField } from '@/components/ui/field'
 import { Sheet } from '@/components/ui/sheet'
+import { DeviceTile } from '@/components/equipos/device-photo'
 import { TexFace } from '@/components/tex/tex'
 import { InteractiveButtons, ToolChips, TurnoBanner } from './herramientas'
 import { Attachment, isPlaceholderBody } from './media'
@@ -69,7 +71,8 @@ const Bubble = memo(function Bubble({ m, tail, stuck, onRetry }: { m: Message; t
       <div className={cn('wa-bubble', tail ? (out ? 'wa-bubble-out' : 'wa-bubble-in') : out ? 'wa-fill-out' : 'wa-fill-in', m.status === 'pending' && 'opacity-80')}>
         <Reenviado meta={m.media_meta} />
         <Attachment m={m} />
-        <div className="relative">
+        {/* Con una foto, el texto se acomoda a su ancho (como en WhatsApp): no la ensancha. */}
+        <div className={cn('relative', m.media_url && (m.type === 'image' || m.type === 'video') && 'w-0 min-w-full')}>
           <p className="whitespace-pre-wrap">
             <WaText text={shown} />
             <span className={cn('wa-spacer', out && 'wa-spacer-out', (m.sender === 'ai' || m.sender === 'automation') && 'pr-[34px]')} data-hora={h} aria-hidden />
@@ -367,6 +370,7 @@ function Composer({
               <>
                 <MenuSeparator />
                 <MenuItem icon={<Receipt size={17} />} onSelect={() => openTool({ kind: 'presupuesto', ...target(conversation), texts: recentTexts })}>Armar presupuesto</MenuItem>
+                <MenuItem icon={<Palette size={17} />} onSelect={() => openTool({ kind: 'colores', ...target(conversation), model: findInCatalog(ctx.catalog, recentTexts.join(' '))[0]?.model ?? null })}>Mostrar los colores</MenuItem>
                 <MenuItem icon={<Scales size={17} />} onSelect={() => openTool({ kind: 'tasar', ...target(conversation), detected: detectTradeIn(recentTexts) })}>Tasar un usado</MenuItem>
                 <MenuItem icon={<CalendarPlus size={17} />} onSelect={() => openTool({ kind: 'turno', ...target(conversation) })}>Agendar turno</MenuItem>
               </>
@@ -438,7 +442,8 @@ function Composer({
         <div className="px-4 pb-2 lg:px-6"><SearchField value={priceQuery} onChange={setPriceQuery} placeholder="16 pro 256, airpods…" autoFocus /></div>
         <div className="rows pb-4">
           {prices.map((e) => (
-            <button key={e.key} type="button" onClick={() => use(priceMessage(e, ctx.fxRate, ctx.plans))} className="flex w-full items-center gap-3 px-5 py-2.5 text-left active:bg-fill-4 hoverable:hover:bg-fill-4">
+            <button key={e.key} type="button" onClick={() => use(priceMessage(e, ctx.fxRate, ctx.plans))} className="flex w-full items-center gap-3 px-5 py-2.5 text-left active:bg-fill-4 hoverable:hover:bg-fill-4" style={{ '--row-inset': '78px' } as React.CSSProperties}>
+              <DeviceTile model={e.model ?? e.label} color={e.stockColors[0] ?? e.offerColors[0]} colors={e.stockColors.length ? e.stockColors : e.offerColors} category={e.category as DeviceCategory} size={46} />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[16px] font-medium lg:text-[14px]">{e.label}</span>
                 <span className="mt-0.5 flex items-center gap-1.5 text-[13px] text-ink-2 lg:text-[12px]">

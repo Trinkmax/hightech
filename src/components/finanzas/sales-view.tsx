@@ -3,8 +3,9 @@
 // Ventas: el historial, por día, con lo vendido (y lo ganado, para el dueño).
 // Se busca por cliente, producto, IMEI o número de venta.
 
-import { memo, useDeferredValue, useMemo } from 'react'
+import { memo, useDeferredValue, useMemo, type CSSProperties } from 'react'
 import { MagnifyingGlass, Storefront, WarningCircle } from '@phosphor-icons/react'
+import { SoldTile } from '@/components/equipos/device-photo'
 import { Button } from '@/components/ui/button'
 import { Pill } from '@/components/ui/controls'
 import { Empty, SkeletonRows } from '@/components/ui/list'
@@ -36,7 +37,9 @@ const SaleRow = memo(function SaleRow({
       type="button"
       onClick={() => onOpen(s.id)}
       className="flex w-full items-start gap-3 px-4 py-3 text-left outline-offset-[-2px] transition-colors duration-150 active:bg-fill-4 hoverable:hover:bg-fill-4 lg:items-center lg:py-2.5"
+      style={{ '--row-inset': '74px' } as CSSProperties}
     >
+      <SoldTile titles={s.items.map((i) => i.title)} className={voided ? 'opacity-45 grayscale' : undefined} />
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-1.5">
           <span className="nums shrink-0 text-[14px] leading-[21px] text-ink-2 lg:text-[13px] lg:leading-5">#{s.number}</span>

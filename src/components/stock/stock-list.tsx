@@ -7,15 +7,18 @@ import { memo, type CSSProperties } from 'react'
 import { Headphones, Package } from '@phosphor-icons/react'
 import { Pill, Stepper } from '@/components/ui/controls'
 import { Section } from '@/components/ui/list'
+import { DeviceTile } from '@/components/equipos/device-photo'
 import type { StockItem, SupplierBalance } from '@/lib/db/types'
+import type { DeviceCategory } from '@/lib/domain/devices'
 import { margin } from '@/lib/domain/pricing'
 import { cn, usd } from '@/lib/utils'
-import { Age, ConditionTag, ImeiTail, pctPlain, SupplierTag, Swatch } from './parts'
+import { Age, ConditionTag, ImeiTail, pctPlain, SupplierTag } from './parts'
 import { TONE_TEXT } from './shared'
 import { imeiHit, OWNERSHIP_META, STATUS_META, unitTitle, type StockGroup } from './stock-lib'
 
-// El separador arranca donde arranca el texto (después de la muestra de color).
-const INSET = { '--row-inset': '56px' } as CSSProperties
+// El separador arranca donde arranca el texto (después de la bandeja con el equipo).
+const INSET = { '--row-inset': '74px' } as CSSProperties
+const INSET_ACCESSORY = { '--row-inset': '56px' } as CSSProperties
 
 const TITLE = 'min-w-0 truncate text-[16px] leading-[22px] font-medium lg:text-[14px] lg:leading-5'
 const META = 'flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[13px] leading-[18px] text-ink-2 lg:text-[12px] lg:leading-4'
@@ -49,10 +52,10 @@ const DeviceRow = memo(function DeviceRow({
       type="button"
       onClick={() => onOpen(item.id)}
       style={INSET}
-      className="grid w-full grid-cols-[28px_minmax(0,1fr)_auto] items-start gap-x-3 px-4 py-2.5 text-left outline-offset-[-2px] transition-colors duration-150 active:bg-fill-4 hoverable:hover:bg-fill-4 lg:grid-cols-[28px_minmax(0,1fr)_92px_112px_100px] lg:py-2"
+      className="grid w-full grid-cols-[46px_minmax(0,1fr)_auto] items-start gap-x-3 px-4 py-2.5 text-left outline-offset-[-2px] transition-colors duration-150 active:bg-fill-4 hoverable:hover:bg-fill-4 lg:grid-cols-[46px_minmax(0,1fr)_92px_112px_100px] lg:py-2"
     >
-      <span className="row-span-2 row-start-1 grid size-7 place-items-center self-center">
-        <Swatch color={item.color} />
+      <span className="row-span-2 row-start-1 self-center">
+        <DeviceTile model={item.model ?? item.title} color={item.color} category={item.category as DeviceCategory} size={46} />
       </span>
       <span className="col-start-2 row-start-1 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
         <span className={TITLE}>{unitTitle(item)}</span>
@@ -90,7 +93,7 @@ const AccessoryRow = memo(function AccessoryRow({
   return (
     // El contador no puede ir dentro de un botón: la fila es un contenedor y el botón es la parte de la izquierda.
     <div
-      style={INSET}
+      style={INSET_ACCESSORY}
       className="flex items-center gap-3 px-4 transition-colors duration-150 has-[[data-main]:active]:bg-fill-4 hoverable:hover:bg-fill-4"
     >
       <button

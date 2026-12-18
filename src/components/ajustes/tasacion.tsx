@@ -16,7 +16,7 @@ import { Segmented, Stepper } from '@/components/ui/controls'
 import { MoneyInput, Select } from '@/components/ui/field'
 import { Row } from '@/components/ui/list'
 import { Sheet } from '@/components/ui/sheet'
-import { DeviceThumb } from '@/components/equipos/device-art'
+import { DeviceThumb } from '@/components/equipos/device-photo'
 import { useSettingsForm } from './forms'
 import { Fields, Group, Labeled, Note, ReadOnlyNote, SaveButton, type SectionProps } from './parts'
 

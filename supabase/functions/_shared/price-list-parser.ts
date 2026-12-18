@@ -46,13 +46,15 @@ const COLORS: [string, string][] = [
   ['black titanium', 'Negro'], ['titanio negro', 'Negro'], ['white titanium', 'Blanco'], ['titanio blanco', 'Blanco'],
   ['negro espacial', 'Negro espacial'], ['space black', 'Negro espacial'], ['gris espacial', 'Gris espacial'], ['space gray', 'Gris espacial'], ['space grey', 'Gris espacial'],
   ['blanco estelar', 'Blanco estelar'], ['starlight', 'Blanco estelar'], ['estelar', 'Blanco estelar'], ['medianoche', 'Medianoche'], ['midnight', 'Medianoche'],
+  ['cielo nocturno', 'Cielo nocturno'], ['night sky', 'Cielo nocturno'],
   ['deep purple', 'Violeta'], ['cosmic orange', 'Naranja'], ['mist blue', 'Azul'], ['sky blue', 'Celeste'], ['sierra blue', 'Azul'], ['pacific blue', 'Azul'],
   ['product red', 'Rojo'], ['light gold', 'Dorado'], ['cloud white', 'Blanco'], ['deep blue', 'Azul'],
-  ['sierra', 'Azul'], ['pacific', 'Azul'], ['alpine', 'Verde'], ['negra', 'Negro'], ['blanca', 'Blanco'], ['roja', 'Rojo'], ['dorada', 'Dorado'], ['plateada', 'Plata'],
+  ['sierra', 'Azul'], ['pacific', 'Azul'], ['alpine', 'Verde'], ['glacial', 'Azul'], ['glaciar', 'Azul'], ['glacier', 'Azul'],
+  ['burdeos', 'Burdeos'], ['borgona', 'Burdeos'], ['burgundy', 'Burdeos'], ['bordo', 'Burdeos'], ['negra', 'Negro'], ['blanca', 'Blanco'], ['roja', 'Rojo'], ['dorada', 'Dorado'], ['plateada', 'Plata'],
   ['ultramarine', 'Ultramar'], ['ultramar', 'Ultramar'], ['natural', 'Natural'], ['desierto', 'Desierto'], ['desert', 'Desierto'],
   ['negro', 'Negro'], ['black', 'Negro'], ['blanco', 'Blanco'], ['white', 'Blanco'], ['azul', 'Azul'], ['blue', 'Azul'], ['celeste', 'Celeste'],
   ['rosa', 'Rosa'], ['pink', 'Rosa'], ['verde', 'Verde'], ['green', 'Verde'], ['teal', 'Verde'], ['sage', 'Verde'], ['salvia', 'Verde'],
-  ['amarillo', 'Amarillo'], ['yellow', 'Amarillo'], ['rojo', 'Rojo'], ['red', 'Rojo'], ['violeta', 'Violeta'], ['purple', 'Violeta'],
+  ['amarillo', 'Amarillo'], ['yellow', 'Amarillo'], ['rojo', 'Rojo'], ['red', 'Rojo'], ['violeta', 'Violeta'], ['purple', 'Violeta'], ['morado', 'Violeta'], ['morada', 'Violeta'], ['purpura', 'Violeta'],
   ['lavanda', 'Lavanda'], ['lavender', 'Lavanda'], ['lila', 'Lavanda'], ['dorado', 'Dorado'], ['gold', 'Dorado'], ['oro', 'Dorado'],
   ['plata', 'Plata'], ['plateado', 'Plata'], ['silver', 'Plata'], ['grafito', 'Grafito'], ['graphite', 'Grafito'],
   ['naranja', 'Naranja'], ['orange', 'Naranja'], ['coral', 'Coral'], ['gris', 'Gris'], ['gray', 'Gris'], ['grey', 'Gris'],
@@ -119,7 +121,7 @@ const ANDROID: [RegExp, (m: RegExpExecArray) => string][] = [
 function detectDevice(f: string, iphoneCtx: boolean): Hit | null {
   let m: RegExpExecArray | null
   // iPhone: «iphone 16 pro max», «ip 15 pm», «16promax», «iphone air», «16e», «se 3».
-  if ((m = /\b(?:iphone|iph|ip)\s*air\b/.exec(f))) return { category: 'iphone', model: 'iPhone Air', span: [m.index, m.index + m[0].length] }
+  if ((m = /\b(?:iphone|iph|ip)\s*(air|duo)\b/.exec(f))) return { category: 'iphone', model: `iPhone ${cap(m[1])}`, span: [m.index, m.index + m[0].length] }
   m = /\b(?:iphone|iph|ip|i)\s*(\d{1,2}s?|x[sr]?|se)\s*(e\b|pro\s*max|promax|pm\b|pro|plus|max|mini|air)?(?:\s*(\d)(?!\d)(?:da|ra|ta|\u00b0)?\s*(?:gen)?)?/.exec(f)
   // Hasta la generación 29: «IP68» es una norma, no un iPhone 68.
   if (m && !(Number(m[1]) > 29) && (/^(?:iphone|iph)/.test(m[0]) || /\d{2}/.test(m[1]))) {

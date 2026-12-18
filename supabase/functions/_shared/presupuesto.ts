@@ -76,7 +76,7 @@ export function conditionLine(i: Pick<QuoteItem, 'condition' | 'battery'>): stri
 export interface QuoteSettings {
   template?: QuoteTemplate
   format?: QuoteFormat
-  /** El color de la marca (#hex). Sin color, el de la plantilla. */
+  /** El color de la marca (#hex), «equipo» (el del equipo que se presupuesta) o null (el de la plantilla). Sin elegir: el del equipo. */
   accent?: string | null
   title?: string
   show_ars?: boolean
@@ -104,6 +104,9 @@ export interface QuoteLook {
   footer: string
 }
 
+/** El presupuesto toma el color del equipo: un 17 Pro naranja sale sobre naranja. */
+export const ACCENT_DEVICE = 'equipo'
+
 export const TEMPLATES: { key: QuoteTemplate; name: string; hint: string }[] = [
   { key: 'caja', name: 'Caja', hint: 'Blanco y limpio, como la caja de un iPhone' },
   { key: 'keynote', name: 'Keynote', hint: 'Fondo oscuro con brillo, como una presentación' },
@@ -125,7 +128,7 @@ export function quoteLook(s: QuoteSettings | null | undefined): QuoteLook {
   return {
     template: TEMPLATES.some((t) => t.key === s?.template) ? (s!.template as QuoteTemplate) : 'caja',
     format: FORMATS.some((f) => f.key === s?.format) ? (s!.format as QuoteFormat) : 'post',
-    accent: s?.accent && HEX.test(s.accent) ? s.accent : null,
+    accent: s?.accent === undefined || s.accent === ACCENT_DEVICE ? ACCENT_DEVICE : s.accent && HEX.test(s.accent) ? s.accent : null,
     title: s?.title?.trim().slice(0, 28) || 'Presupuesto',
     showArs: s?.show_ars !== false,
     showCuotas: s?.show_cuotas !== false,

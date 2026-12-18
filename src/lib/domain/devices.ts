@@ -59,9 +59,10 @@ const S256T = ['256GB', '512GB', '1TB']
 
 /** Del más nuevo al más viejo. */
 export const IPHONES: DeviceModel[] = [
-  IPHONE('iPhone 18 Pro Max', 2026, [...S256T, '2TB'], [], 'plateau', 'island', { size: 'max', frame: 'aluminum' }),
-  IPHONE('iPhone 18 Pro', 2026, S256T, [], 'plateau', 'island', { frame: 'aluminum' }),
-  IPHONE('iPhone 17e', 2026, S128, ['Negro', 'Blanco'], 'single', 'notch'),
+  IPHONE('iPhone 18 Pro Max', 2026, [...S256T, '2TB'], ['Negro', 'Plata', 'Azul glacial', 'Burdeos'], 'plateau', 'island', { size: 'max', frame: 'aluminum' }),
+  IPHONE('iPhone 18 Pro', 2026, S256T, ['Negro', 'Plata', 'Azul glacial', 'Burdeos'], 'plateau', 'island', { frame: 'aluminum' }),
+  IPHONE('iPhone Duo', 2026, S256T, ['Cielo nocturno', 'Blanco estelar'], 'bar', 'island', { size: 'max', frame: 'titanium' }),
+  IPHONE('iPhone 17e', 2026, S128, ['Negro', 'Blanco', 'Rosa palo'], 'single', 'notch'),
   IPHONE('iPhone 17 Pro Max', 2025, [...S256T, '2TB'], ['Plata', 'Azul profundo', 'Naranja cósmico'], 'plateau', 'island', { size: 'max', frame: 'aluminum' }),
   IPHONE('iPhone 17 Pro', 2025, S256T, ['Plata', 'Azul profundo', 'Naranja cósmico'], 'plateau', 'island', { frame: 'aluminum' }),
   IPHONE('iPhone Air', 2025, S256T, ['Negro espacial', 'Blanco nube', 'Oro claro', 'Celeste'], 'bar', 'island', { size: 'max', frame: 'titanium' }),

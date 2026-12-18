@@ -7,6 +7,7 @@
 import { useState, type ReactNode } from 'react'
 import { Check, Copy, Prohibit, WhatsappLogo } from '@phosphor-icons/react'
 import { toast } from 'sonner'
+import { TitleTile } from '@/components/equipos/device-photo'
 import { Button } from '@/components/ui/button'
 import { Pill } from '@/components/ui/controls'
 import { Input } from '@/components/ui/field'
@@ -87,7 +88,8 @@ function Body({
       <Section plain title="Productos">
         <Group>
           {s.items.map((i) => (
-            <div key={i.id} className="flex items-start gap-3 px-4 py-2.5 lg:py-2">
+            <div key={i.id} className="flex items-center gap-3 px-3 py-2.5 lg:py-2" style={{ '--row-inset': '66px' } as React.CSSProperties}>
+              <TitleTile title={i.title} size={42} />
               <div className="min-w-0 flex-1">
                 <p className="text-[16px] leading-[21px] lg:text-[14px] lg:leading-5">{i.title}</p>
                 {(i.imei || i.qty > 1 || i.discount_usd > 0) && (

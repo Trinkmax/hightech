@@ -1,12 +1,13 @@
 'use client'
 
 // Donde viven las herramientas que se abren desde cualquier pantalla (tasar,
-// presupuesto, turno). Se monta una vez en el marco de la app; la última hoja
+// presupuesto, colores, turno). Se monta una vez en el marco de la app; la última hoja
 // queda montada mientras se cierra, para que se vea salir.
 
 import { useState } from 'react'
 import { useTools, type Tool } from '@/lib/app/tools'
 import { TurnoSheet } from '@/components/agenda/turno-sheet'
+import { ColoresSheet } from './colores'
 import { PresupuestoSheet } from './presupuesto'
 import { TasacionSheet } from './tasacion'
 
@@ -26,5 +27,6 @@ export function ToolsHost() {
   const t = shown.tool
   if (t.kind === 'tasar') return <TasacionSheet key={shown.n} tool={t} open={open} onOpenChange={onOpenChange} />
   if (t.kind === 'presupuesto') return <PresupuestoSheet key={shown.n} tool={t} open={open} onOpenChange={onOpenChange} />
+  if (t.kind === 'colores') return <ColoresSheet key={shown.n} tool={t} open={open} onOpenChange={onOpenChange} />
   return <TurnoSheet key={shown.n} tool={t} open={open} onOpenChange={onOpenChange} />
 }

@@ -20,7 +20,7 @@ npm run dev
 | --- | --- | --- |
 | App (Next.js 16, cliente) | Las pantallas leen y escriben Supabase desde el navegador con la clave publicable; RLS limita todo a la organización del usuario | `src/app`, `src/components` |
 | Datos | TanStack Query con caché persistida (abre al instante) y tiempo real | `src/lib/data`, `src/lib/app/providers.tsx` |
-| Dominio puro | Precios y cuotas, catálogo de venta, intérprete de listas, borrador rápido, reglas de los seguimientos, agenda, tasación, presupuestos (y sus plantillas), dibujos de los equipos | `src/lib/domain`, `src/lib/chats` |
+| Dominio puro | Precios y cuotas, catálogo de venta, intérprete de listas, borrador rápido, reglas de los seguimientos, agenda, tasación, presupuestos (y sus plantillas), fotos y dibujos de los equipos | `src/lib/domain`, `src/lib/chats` |
 | Base | Esquema `fonos` (32 tablas y 4 vistas), RLS por organización, RPC atómicas (venta, anulación, rendición, pases) | `supabase/migrations` |
 | Edge Functions | Dólar de InfoDolar, webhook de Meta, envío de mensajes, IA (Claude: Tex), ingesta de listas, turnos y recordatorios | `supabase/functions` (ver su [README](supabase/functions/README.md)) |
 | Modo demo | Un Supabase de mentira en memoria con los mismos datos de ejemplo | `src/lib/demo` |
@@ -33,11 +33,12 @@ Las convenciones de código y de diseño están en [`AGENTS.md`](AGENTS.md).
 - **Chats** — la bandeja de WhatsApp + Instagram, igual a WhatsApp: fotos con visor, notas de voz que se escuchan ahí mismo (con velocidad), videos, documentos y ubicaciones; se mandan adjuntos eligiéndolos, pegándolos o arrastrándolos. **Por responder**: cada conversación sin contestar es una tarjeta con una respuesta sugerida (precios y cuotas del día; no habla de stock y ofrece un turno); deslizás a la derecha y se envía, a la izquierda «Listo», abajo «Después». Etiquetas automáticas, respuestas rápidas (`/`), «pasar un precio» y ficha del cliente con sus compras.
 - **Seguimientos** — si a alguien le contestaste y no escribió más, el bot le hace hasta 5 toques («¿pudiste ver lo que te pasé?», dudas, último toque o un texto tuyo), en el horario que elijas. Cada uno espera tu visto bueno en Por responder o sale solo, según prefieras. Se corta si la persona contesta o compra, y no le escribe a quien dijo que no ni por un reclamo. Se ve cuántos volvieron a escribir y cuántos compraron.
 - **Agenda** — los turnos en un calendario de día, semana o lista; se mueven arrastrando (siempre con confirmación y aviso al cliente). Los agenda el vendedor o los elige el cliente desde WhatsApp con botones (lista de horarios libres, confirmar, cambiar, cancelar). Recordatorios automáticos el día anterior y unas horas antes, y suscripción al Calendario de Apple.
-- **Tasación de usados** — desde el chat o desde Vender: el equipo dibujado (se tocan las partes con detalles), batería, Face ID, cámaras, piezas cambiadas, bloqueos; el precio sale de las listas de los proveedores menos tu margen, con lo que descuenta cada detalle.
-- **Presupuestos en imagen** — cinco plantillas (Caja, Keynote, Vidriera, Ticket, Wallet) con el logo y el color del local, en vertical, historia o cuadrado. De un equipo o con opciones para elegir (nuevo, usado, otra capacidad): desde un chat se arman solos con lo que pidió el cliente, y si Tex responde solo, los manda él.
+- **Tasación de usados** — desde el chat o desde Vender: las fotos del equipo, de atrás y de frente (se tocan las partes con detalles y el daño aparece encima), batería, Face ID, cámaras, piezas cambiadas, bloqueos; el precio sale de las listas de los proveedores menos tu margen, con lo que descuenta cada detalle.
+- **Presupuestos en imagen** — cinco plantillas (Caja, Keynote, Vidriera, Ticket, Wallet) con la foto y el color de cada equipo (o el color del local) y el logo, en vertical, historia o cuadrado. De un equipo o con opciones para elegir (nuevo, usado, otra capacidad): desde un chat se arman solos con lo que pidió el cliente, y si Tex responde solo, los manda él.
+- **Mostrar los colores** — a «¿en qué colores lo tenés?» se contesta con una imagen: los equipos que hay en el local y los que se pueden pedir hoy, con su nombre y desde qué precio. Sale a un toque desde el chat, o desde la vitrina para compartir.
 - **Tex** — el asistente de IA de studiOS: sugiere o escribe las respuestas con tus precios del día, ordena los chats, propone horarios libres y arma presupuestos.
-- **Vender** — lo que está en el local o «a pedido» de las listas de hoy; descuentos y promos; cobro repartido entre cuentas (dólares, pesos al cambio del día, transferencia con alias a un toque, tarjeta en cuotas con recargo, equipo en parte de pago); comprobante por WhatsApp.
-- **Stock** — equipos con IMEI, batería, dueño (consignación / propio / parte de pago) y accesorios por cantidad.
+- **Vender** — lo que está en el local o «a pedido» de las listas de hoy, en lista o en vitrina; descuentos y promos; cobro repartido entre cuentas (dólares, pesos al cambio del día, transferencia con alias a un toque, tarjeta en cuotas con recargo, equipo en parte de pago); comprobante por WhatsApp.
+- **Stock** — en vitrina (una tarjeta por modelo con sus colores en foto; adentro, lo que hay y lo que se puede pedir) o en lista. Equipos con IMEI, batería, dueño (consignación / propio / parte de pago) y accesorios por cantidad.
 - **Proveedores** — «Precios de hoy» comparando a todos los proveedores variante por variante, carga de listas pegando el texto de WhatsApp o una planilla de Google, pedido por proveedor listo para mandar por WhatsApp, cuenta corriente y rendiciones. Las listas se reconocen solas (por el nombre o por el formato): se pueden reenviar todas desde un mismo celular.
 - **Finanzas** — cuentas con saldo, movimientos (ventas, gastos, rendiciones, pases y cambio de moneda) e historial de ventas con anulación.
 - **Ajustes** — dólar, márgenes, cuotas, promos, canales de Meta, Tex (IA), turnos y recordatorios, presupuestos (logo, plantilla, color), tasación (margen y descuentos), etiquetas, respuestas rápidas, seguimientos, automatizaciones y claves de API por organización.
@@ -74,9 +75,11 @@ Los secretos (tokens, claves) se guardan cifrados en Supabase Vault y nunca vuel
 | `npm run build` | Compilación de producción |
 | `npm run typecheck` | Tipos |
 | `npm run sync:shared` | Copia el dominio puro a `supabase/functions/_shared` (antes de desplegar funciones) |
-| `node --experimental-strip-types src/lib/domain/price-list-parser.test.ts` | Las 64 pruebas del intérprete de listas |
+| `node --experimental-strip-types src/lib/domain/price-list-parser.test.ts` | Las 65 pruebas del intérprete de listas |
 | `node --experimental-strip-types src/lib/domain/list-owner.test.ts` | Las 8 pruebas de reconocer de qué proveedor es una lista |
 | `node --experimental-strip-types src/lib/chats/followups.test.ts` | Las 17 pruebas de los seguimientos (cuándo sale cada toque, a quién y qué dice) |
+| `node --experimental-strip-types src/lib/domain/photos.test.ts` | Las 9 pruebas de qué foto le toca a cada modelo y color |
+| `python3 scripts/fotos/procesar.py <carpeta>` | Recorta las fotos de los equipos y las deja en `public/equipos` (necesita Pillow, numpy, scipy y opencv-python) |
 
 Variables (`.env.local`): `NEXT_PUBLIC_SUPABASE_URL` y `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. No hay claves secretas en la app.
 

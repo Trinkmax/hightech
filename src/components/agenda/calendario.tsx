@@ -17,9 +17,9 @@ import { DIAS_CORTOS, dayKey, fromMin, hhmm, serviceOf, toMin, wall, weekday, zo
 import type { Appointment } from '@/lib/db/types'
 import { haptic } from '@/lib/haptics'
 import { cn } from '@/lib/utils'
-import { DeviceThumb } from '@/components/equipos/device-art'
+import { DeviceTile } from '@/components/equipos/device-photo'
+import { devicesInText } from '@/lib/domain/photos'
 import { personOf, ServiceIcon, TurnoTicks } from './piezas'
-import { modelInText } from './turno-detalle'
 
 /**
  * Las horas que se ven: de la primera apertura al último cierre de la semana,
@@ -362,7 +362,8 @@ export function Calendar({ days, appointments, onOpen, onDrop, onEmpty, dayTarge
                 const svc = serviceOf(cfg, a.service)
                 const dragging = drag?.a.id === a.id
                 const quiet = a.status === 'done' || a.status === 'no_show' || a.status === 'cancelled'
-                const model = modelInText(a.product)
+                const { takes } = devicesInText(a.product)
+                const photo = !!takes && cols === 1
                 // Lo que entra según el alto: una línea, dos, o tres con el producto. Nada queda cortado a la mitad.
                 const size = h < 38 ? 'una' : h < 62 ? 'dos' : 'tres'
                 const name = personOf(a)
@@ -403,16 +404,14 @@ export function Calendar({ days, appointments, onOpen, onDrop, onEmpty, dayTarge
                         <span className="flex items-center gap-1 text-[12px] leading-[15px] font-semibold">
                           <ServiceIcon service={svc} size={12} />
                           <span className="nums">{hhmm(s, tz)}</span>
-                          <span className="flex-1" />
+                          {/* Con foto, las tildes van al lado de la hora: la esquina es del equipo. */}
+                          {!photo && <span className="flex-1" />}
                           {!quiet && <TurnoTicks a={a} className="text-ink-3" />}
                         </span>
-                        <span className={cn('mt-0.5 block truncate text-[13.5px] leading-[17px] font-semibold text-ink lg:text-[13px]', a.status === 'no_show' && 'line-through decoration-1', quiet && 'text-ink-2')}>{name}</span>
-                        {size === 'tres' && a.product && (
-                          <span className="mt-0.5 flex min-w-0 items-center gap-1 text-[12px] leading-[15px] text-ink-2">
-                            {model && <DeviceThumb model={model} className="h-4 w-auto shrink-0" />}
-                            <span className="truncate">{a.product}</span>
-                          </span>
-                        )}
+                        <span className={cn('mt-0.5 block truncate text-[13.5px] leading-[17px] font-semibold text-ink lg:text-[13px]', photo && 'pr-8', a.status === 'no_show' && 'line-through decoration-1', quiet && 'text-ink-2')}>{name}</span>
+                        {size === 'tres' && a.product && <span className={cn('mt-0.5 block truncate text-[12px] leading-[15px] text-ink-2', photo && 'pr-8')}>{a.product}</span>}
+                        {/* El equipo por el que viene, en la esquina: se ve sin abrir el turno. */}
+                        {photo && takes && <DeviceTile model={takes.model} color={takes.color} cover size={30} className={cn('!absolute top-1/2 right-1.5 -translate-y-1/2', quiet && 'opacity-50 grayscale')} />}
                       </>
                     )}
                   </button>

@@ -4,13 +4,16 @@
 // cierre) con cada turno en su lugar y la marca de ahora, y debajo quién viene,
 // con el próximo destacado.
 
+import { useEffect, useRef } from 'react'
 import Link from 'next/link'
 import { CalendarPlus, CaretRight } from '@phosphor-icons/react'
 import { useNow } from '@/lib/app/now'
 import { openTool } from '@/lib/app/tools'
 import { useAgendaConfig, useAppointments, useOrgTz } from '@/lib/data/agenda'
 import { addDays, dayKey, hhmm, serviceOf, toMin, wall, weekday, zoned } from '@/lib/domain/agenda'
+import { devicesInText } from '@/lib/domain/photos'
 import { cn } from '@/lib/utils'
+import { DeviceTile } from '@/components/equipos/device-photo'
 import { Avatar } from '@/components/ui/bits'
 import { Section } from '@/components/ui/list'
 import { personOf, TurnoTicks } from './piezas'
@@ -38,6 +41,14 @@ export function HoyCard() {
   const w = wall(now, tz)
   const nowPct = ((w.hh * 60 + w.mm - open) / span) * 100
   const next = list.find((a) => Date.parse(a.ends_at) > now && (a.status === 'confirmed' || a.status === 'pending'))
+
+  // La tira se abre en el que viene: lo que ya pasó queda a la izquierda.
+  const strip = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const el = strip.current
+    const card = el?.querySelector('[data-next]')
+    if (el && card) el.scrollLeft += card.getBoundingClientRect().left - el.getBoundingClientRect().left - 16
+  }, [next?.id])
 
   return (
     <Section
@@ -85,22 +96,28 @@ export function HoyCard() {
             </button>
           </div>
         ) : (
-          <div className="no-scrollbar -mx-4 mt-3 flex gap-2 overflow-x-auto px-4 lg:-mx-5 lg:px-5">
+          <div ref={strip} className="no-scrollbar -mx-4 mt-3 flex gap-2 overflow-x-auto px-4 lg:-mx-5 lg:px-5">
             {list.map((a) => {
               const isNext = a.id === next?.id
               const svc = serviceOf(cfg, a.service)
               const done = a.status === 'done' || a.status === 'no_show' || Date.parse(a.ends_at) < now
+              const { takes } = devicesInText(a.product)
               return (
                 <Link
                   key={a.id}
                   href="/agenda"
+                  data-next={isNext || undefined}
                   className={cn(
                     'pressable flex w-[200px] shrink-0 items-center gap-2.5 rounded-[18px] p-2.5 pr-3',
                     isNext ? 'bg-[color-mix(in_srgb,var(--tint)_12%,var(--surface))] shadow-[inset_0_0_0_1.5px_color-mix(in_srgb,var(--tint)_45%,transparent)]' : 'bg-fill-4',
                     done && 'opacity-55',
                   )}
                 >
-                  <Avatar name={personOf(a)} src={a.contact?.avatar_url} size={38} />
+                  <span className="relative shrink-0">
+                    <Avatar name={personOf(a)} src={a.contact?.avatar_url} size={40} />
+                    {/* Por qué viene, sin leer: el equipo que retira o que quiere ver. */}
+                    {takes && <span className="absolute -right-2 -bottom-2 rounded-[6px] ring-2 ring-surface"><DeviceTile model={takes.model} color={takes.color} cover size={21} /></span>}
+                  </span>
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center gap-1 text-[12.5px] leading-4 font-semibold">
                       <span className="size-1.5 shrink-0 rounded-full" style={{ background: `var(--${svc.color})` }} />

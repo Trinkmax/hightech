@@ -24,6 +24,11 @@ export interface AutoQuote {
 
 const CONDITION_WORD: Record<string, string> = { new: 'Sellado', used: 'Usado', cpo: 'Reacondicionado', openbox: 'Caja abierta' }
 
+/** El renglón chico de un producto: «Naranja cósmico · Sellado», «Desierto · Usado · Batería 91 %». */
+export function quoteDetail(i: Pick<QuoteItem, 'color' | 'condition' | 'battery'>): string | null {
+  return [i.color, CONDITION_WORD[i.condition ?? 'new'] ?? null, i.battery ? `Batería ${i.battery} %` : null].filter(Boolean).join(' · ') || null
+}
+
 /** Un producto del catálogo como renglón de presupuesto. */
 export function quoteItemFrom(e: CatalogEntry, key: string): QuoteItem {
   const color = e.stockColors[0] ?? e.offerColors[0] ?? null
@@ -39,7 +44,7 @@ export function quoteItemFrom(e: CatalogEntry, key: string): QuoteItem {
     qty: 1,
     unitUsd: e.priceUsd,
     variantKey: e.variant_key,
-    detail: [color, CONDITION_WORD[e.condition] ?? null, battery ? `Batería ${battery} %` : null].filter(Boolean).join(' · ') || null,
+    detail: quoteDetail({ color, condition: e.condition, battery }),
   }
 }
 

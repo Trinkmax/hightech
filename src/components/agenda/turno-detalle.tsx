@@ -7,14 +7,14 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import {
-  ArrowsDownUp, BellRinging, CalendarPlus, ChatCircleText, Check, CheckCircle, Prohibit, ShoppingBag, WarningCircle, WhatsappLogo, X,
+  ArrowRight, ArrowsDownUp, BellRinging, CalendarPlus, ChatCircleText, Check, CheckCircle, Prohibit, ShoppingBag, WarningCircle, WhatsappLogo, X,
 } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import { useNow } from '@/lib/app/now'
 import { useOrg } from '@/lib/app/providers'
 import { useAgendaActions, useAgendaConfig, useOrgTz } from '@/lib/data/agenda'
 import { hhmm, longDay, dayKey, serviceOf, toIcs } from '@/lib/domain/agenda'
-import { DEVICES } from '@/lib/domain/devices'
+import { devicesInText } from '@/lib/domain/photos'
 import type { Appointment } from '@/lib/db/types'
 import { haptic } from '@/lib/haptics'
 import { errorMessage } from '@/lib/supabase/client'
@@ -24,19 +24,11 @@ import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/controls'
 import { Textarea } from '@/components/ui/field'
 import { Confirm, Sheet } from '@/components/ui/sheet'
-import { DeviceThumb } from '@/components/equipos/device-art'
+import { DeviceTile } from '@/components/equipos/device-photo'
 import { TexFace } from '@/components/tex/tex'
 import { ConfirmMove } from './confirmar'
 import { personOf, ServiceTile, StatusPill } from './piezas'
 import { handleNotify, SlotPicker } from './turno-sheet'
-
-/** El modelo que se nombra en un texto libre («iPhone 17 Pro 256GB · entrega su 13» → iPhone 17 Pro). */
-export function modelInText(text: string | null | undefined): string | null {
-  const t = (text ?? '').toLowerCase()
-  let best: string | null = null
-  for (const d of DEVICES) if (t.includes(d.name.toLowerCase()) && (!best || d.name.length > best.length)) best = d.name
-  return best
-}
 
 /** Baja el turno como un archivo de calendario (el iPhone y la Mac lo abren en Calendario). */
 export function downloadIcs(a: Appointment, org: string, address: string | null | undefined, service: string) {
@@ -88,7 +80,7 @@ export function TurnoDetalle({ a, open, onOpenChange }: { a: Appointment | null;
   const end = Date.parse(a.ends_at)
   const name = personOf(a)
   const phone = a.contact?.phone ?? a.customer_phone
-  const model = modelInText(a.product)
+  const { takes, gives } = devicesInText(a.product)
   const live = a.status === 'confirmed' || a.status === 'pending'
   const started = start <= now
 
@@ -163,10 +155,16 @@ export function TurnoDetalle({ a, open, onOpenChange }: { a: Appointment | null;
           ) : null}
         </div>
 
-        {(a.product || model) && (
+        {a.product && (
           <div className="flex items-center gap-3 px-1">
-            {model && <DeviceThumb model={model} className="h-14 w-10" />}
-            <p className="text-[15px] leading-5 lg:text-[13.5px]">{a.product}</p>
+            {(takes || gives) && (
+              <span className="flex shrink-0 items-center gap-1.5">
+                {gives && <DeviceTile model={gives} cover size={takes ? 40 : 56} className={takes ? 'opacity-85' : undefined} />}
+                {gives && takes && <ArrowRight size={14} weight="bold" className="text-ink-3" />}
+                {takes && <DeviceTile model={takes.model} color={takes.color} cover size={56} />}
+              </span>
+            )}
+            <p className="min-w-0 text-[15px] leading-5 lg:text-[13.5px]">{a.product}</p>
           </div>
         )}
 

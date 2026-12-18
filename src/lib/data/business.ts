@@ -155,6 +155,23 @@ export function useSales(limit = 200) {
   })
 }
 
+/** Qué se llevaron en esas ventas (los títulos, por venta): para verlo sin abrirlas. */
+export function useSoldTitles(saleIds: string[]) {
+  const { orgId } = useOrg()
+  return useQuery({
+    queryKey: [...qk.sales(orgId), 'titulos', ...saleIds],
+    enabled: saleIds.length > 0,
+    queryFn: async () => {
+      const rows = unwrap(
+        await supabase.from('sale_items').select('sale_id, title').eq('org_id', orgId).in('sale_id', saleIds).order('created_at', { ascending: true }),
+      ) as Pick<SaleItem, 'sale_id' | 'title'>[]
+      const bySale: Record<string, string[]> = {}
+      for (const r of rows) (bySale[r.sale_id] ??= []).push(r.title)
+      return bySale
+    },
+  })
+}
+
 export function useMovements(limit = 400) {
   const { orgId } = useOrg()
   return useQuery({

@@ -27,7 +27,8 @@ import {
 import { useChatActions, useDraftContext, useDrafts, type AjusteBorrador, type Borrador } from '@/lib/data/chats'
 import { laterAt, useFollowUpActions, useFollowUpConfig, useTouchDrafts, type FollowUp, type TouchDraft } from '@/lib/data/followups'
 import { useOffline } from '@/lib/data/settings'
-import { findInCatalog } from '@/lib/domain/catalog'
+import { findInCatalog, type CatalogEntry } from '@/lib/domain/catalog'
+import type { DeviceCategory } from '@/lib/domain/devices'
 import { usdToArs } from '@/lib/domain/pricing'
 import { haptic } from '@/lib/haptics'
 import { cn, dayKey, dayLabel, hora, num, timeAgo, usd } from '@/lib/utils'
@@ -35,6 +36,7 @@ import { Avatar } from '@/components/ui/bits'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/field'
 import { Sheet } from '@/components/ui/sheet'
+import { DeviceTile } from '@/components/equipos/device-photo'
 import { Mazo, type Direccion, type MazoRef } from './mazo'
 import { Attachment } from './media'
 import { avisarEnvio, Ticks, WaText } from './piezas'
@@ -96,6 +98,12 @@ function Chip({ children, onClick, icon }: { children: ReactNode; onClick: () =>
   )
 }
 
+/** De qué equipo habla, para verlo arriba de la tarjeta. */
+interface Contexto {
+  equipo: CatalogEntry
+  texto: string
+}
+
 function Tarjeta({
   p, toque, ahora, borrador, fondo, progreso, contexto, onVolver, onEditar, onAjuste, onVerChat, onListo, onDespues, onDerecha,
 }: {
@@ -106,7 +114,7 @@ function Tarjeta({
   borrador?: Borrador & { mejorNo?: string }
   fondo: boolean
   progreso: { total: number; actual: number }
-  contexto: string | null
+  contexto: Contexto | null
   onVolver: () => void
   onEditar: () => void
   onAjuste: (a: AjusteBorrador) => void
@@ -152,8 +160,8 @@ function Tarjeta({
       : canal === 'template'
         ? 'Plantilla aprobada'
         : toque
-          ? (borrador?.origen === 'ia' ? 'Toque de la IA' : 'Toque sugerido')
-          : borrador?.origen === 'ia' ? 'Sugerencia de la IA' : 'Respuesta sugerida'
+          ? (borrador?.origen === 'ia' ? 'Toque de Tex' : 'Toque sugerido')
+          : borrador?.origen === 'ia' ? 'Sugerencia de Tex' : 'Respuesta sugerida'
   const esperaTexto = toque
     ? `Toque ${toque.step + 1} de ${Math.max(toque.now.total, toque.step + 1)} · sin respuesta ${timeAgo(toque.last_touch_at ?? toque.anchor_at, ahora)}`
     : minutos < 1 ? 'Recién llegó' : `Espera ${timeAgo(p.esperandoDesde, ahora)}`
@@ -189,6 +197,7 @@ function Tarjeta({
         {/* El caso, fijado como un mensaje fijado de WhatsApp. */}
         <div className="flex items-center gap-3 border-t border-wa-divider py-2 pr-3 pl-4">
           <span aria-hidden className={cn('w-[3px] self-stretch rounded-full', toque ? 'bg-wa-accent' : p.esCierre ? 'bg-wa-text-3' : 'bg-sys-blue')} />
+          {contexto && <DeviceTile model={contexto.equipo.model ?? contexto.equipo.label} color={contexto.equipo.stockColors[0] ?? contexto.equipo.offerColors[0]} colors={contexto.equipo.stockColors.length ? contexto.equipo.stockColors : contexto.equipo.offerColors} category={contexto.equipo.category as DeviceCategory} size={40} />}
           <div className="min-w-0 flex-1">
             <p className="flex min-w-0 items-center gap-1.5 text-[14.5px] leading-5 font-semibold lg:text-[13.5px]">
               {toque ? <ClockCountdown size={16} weight="fill" className="shrink-0 text-wa-accent" /> : p.esCierre ? <HandWaving size={16} weight="fill" className="shrink-0 text-sys-green" /> : <TagIcon size={15} weight="fill" className="shrink-0 text-sys-blue" />}
@@ -196,7 +205,7 @@ function Tarjeta({
               {p.compras > 0 && <span className="shrink-0 rounded-full bg-[color-mix(in_srgb,var(--green)_18%,transparent)] px-1.5 py-px text-[11px] font-semibold text-sys-green">Ya compró · {usd(p.gastadoUsd)}</span>}
             </p>
             <p className="truncate text-[13px] leading-[18px] text-wa-text-2 lg:text-[12.5px]">
-              {contexto ?? p.resumen ?? (p.compras > 0 ? `Compró ${p.compras === 1 ? '1 vez' : `${p.compras} veces`}` : 'Cliente nuevo')}
+              {contexto?.texto ?? p.resumen ?? (p.compras > 0 ? `Compró ${p.compras === 1 ? '1 vez' : `${p.compras} veces`}` : 'Cliente nuevo')}
             </p>
           </div>
           {!toque && ventana.tipo === 'cerrada' && <span className="shrink-0 rounded-full bg-[color-mix(in_srgb,var(--orange)_18%,transparent)] px-2 py-0.5 text-[11.5px] font-semibold text-sys-orange">Vencida</span>}
@@ -220,7 +229,7 @@ function Tarjeta({
                 <li className={cn('flex', sale ? 'justify-end' : 'justify-start', primero ? 'mt-2' : 'mt-[3px]')}>
                   <div className={cn('wa-bubble', ultimo ? (sale ? 'wa-bubble-out' : 'wa-bubble-in') : sale ? 'wa-fill-out' : 'wa-fill-in')}>
                     {!fondo && <Attachment m={{ ...m, media_meta: null }} interactive={false} />}
-                    <div className="relative">
+                    <div className={cn('relative', !fondo && m.media_url && (m.type === 'image' || m.type === 'video') && 'w-0 min-w-full')}>
                       <p className={cn('whitespace-pre-wrap', sale && 'line-clamp-4')}>
                         <WaText text={m.body ?? ''} links={false} />
                         <span className={cn('wa-spacer', sale && 'wa-spacer-out')} data-hora={h} aria-hidden />
@@ -405,11 +414,12 @@ export function PorResponder({
   }, [ids[0], ids[1]])
 
   const contextoDe = useCallback(
-    (p: Pendiente, f?: FollowUp): string | null => {
+    (p: Pendiente, f?: FollowUp): Contexto | null => {
       const e = findInCatalog(ctx.catalog, f ? (f.product ?? '') : p.loQueEspera.map((m) => m.body ?? '').join(' '))[0]
       if (!e) return null
-      const donde = e.inStock > 0 ? `en el local${e.stockColors.length ? ` (${e.stockColors.join(', ')})` : ''}` : 'a pedido'
-      return `${e.label} · USD ${num(e.priceUsd)}${ctx.fxRate > 0 ? ` · $ ${num(usdToArs(e.priceUsd, ctx.fxRate))}` : ''} · ${donde}`
+      // Corto, para que entre entero: que es un iPhone y en qué colores está ya lo dice la foto.
+      const donde = e.inStock > 0 ? 'en el local' : 'a pedido'
+      return { equipo: e, texto: `${e.label.replace(/^iPhone (?=\d)/, '')} · USD ${num(e.priceUsd)}${ctx.fxRate > 0 ? ` · $ ${num(usdToArs(e.priceUsd, ctx.fxRate))}` : ''} · ${donde}` }
     },
     [ctx.catalog, ctx.fxRate],
   )

@@ -22,6 +22,7 @@ import {
   updateSupplier, useInvalidate, useListOwners, type ListItemInput,
 } from '@/lib/data/suppliers'
 import type { LooseList } from '@/lib/db/types'
+import type { DeviceCategory } from '@/lib/domain/devices'
 import { guessOwner } from '@/lib/domain/list-owner'
 import { csvToText, parsePriceList } from '@/lib/domain/price-list-parser'
 import { haptic } from '@/lib/haptics'
@@ -29,6 +30,7 @@ import { errorMessage } from '@/lib/supabase/client'
 import { cn, dateTime, daysAgo, fold, hora, num, plural } from '@/lib/utils'
 import { AnimatedNumber } from '@/components/ui/bits'
 import { Button, IconButton } from '@/components/ui/button'
+import { DeviceTile } from '@/components/equipos/device-photo'
 import { Pill, Segmented } from '@/components/ui/controls'
 import { Field, Input, MoneyInput, Select, Textarea } from '@/components/ui/field'
 import { Sheet, useIsDesktop } from '@/components/ui/sheet'
@@ -100,7 +102,9 @@ const FilaPreview = memo(function FilaPreview({
   const cond = CONDICION[it.condition]
   const doubt = dudoso(it, price)
   return (
-    <div className="flex items-center gap-2 py-1.5 pr-1 pl-4 lg:py-2 lg:pr-1.5">
+    <div className="flex items-center gap-2 py-1.5 pr-1 pl-3 lg:py-2 lg:pr-1.5" style={{ '--row-inset': '60px' } as React.CSSProperties}>
+      {/* El equipo que se entendió: si la lista decía otra cosa, salta a la vista. */}
+      <DeviceTile model={it.model ?? nombreDe(it)} color={it.colors[0]} colors={it.colors} category={it.category as DeviceCategory} size={40} className="mr-1" />
       <div className="min-w-0 flex-1">
         {/* El nombre va entero (con su capacidad), aunque ocupe dos renglones: es lo que hay que verificar. */}
         <p className="flex min-w-0 items-baseline gap-1.5 text-[15px] leading-5 font-medium lg:text-[13.5px] lg:leading-[18px]">

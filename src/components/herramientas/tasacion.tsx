@@ -1,8 +1,9 @@
 'use client'
 
-// Tasar un usado (plan canje), rápido y a la vista. Arriba, el equipo dibujado
-// en su color: tocar la pantalla, la tapa, la cámara o los bordes lleva a esa
-// pregunta, y lo que se marca se ve (se raja el vidrio, se golpea el marco). La
+// Tasar un usado (plan canje), rápido y a la vista. Arriba, el equipo en sus
+// fotos, de atrás y de frente: tocar la pantalla, la tapa, la cámara o los bordes
+// lleva a esa pregunta, y lo que se marca se ve (se raja el vidrio, se golpea el
+// marco). Lo que no tiene foto se dibuja. La
 // cifra se arma en vivo con el porqué de cada descuento y, si el cliente dijo
 // qué se quiere llevar, cuánto le queda por pagar. Lo que escribió en el chat
 // («mi 13 de 128, batería 87 %») ya viene marcado.
@@ -20,7 +21,6 @@ import { useCatalog } from '@/lib/data/business'
 import { useChatActions } from '@/lib/data/chats'
 import { useFxRate, usePlans } from '@/lib/data/core'
 import { useAppraisalActions, useTradeBase, useTradeInConfig } from '@/lib/data/tasacion'
-import { swatch } from '@/lib/domain/colors'
 import { findInCatalog, type CatalogEntry } from '@/lib/domain/catalog'
 import type { Part } from '@/lib/domain/device-art'
 import { CATEGORY_LABEL, DEVICES, findModel, TRADE_CATEGORIES, type DeviceCategory } from '@/lib/domain/devices'
@@ -37,7 +37,9 @@ import { Button } from '@/components/ui/button'
 import { Chips } from '@/components/ui/controls'
 import { Input, MoneyInput, SearchField } from '@/components/ui/field'
 import { Sheet, useIsDesktop } from '@/components/ui/sheet'
-import { DeviceArt, DeviceThumb } from '@/components/equipos/device-art'
+import { DeviceArt } from '@/components/equipos/device-art'
+import { ColorPhones, DeviceThumb, DeviceTile, stageBackground, stageTone } from '@/components/equipos/device-photo'
+import { hasInspector, Inspector } from '@/components/equipos/inspector'
 import { TexFace } from '@/components/tex/tex'
 import { copiar } from '@/components/proveedores/comun'
 
@@ -148,8 +150,12 @@ function QuestionRow({ q, answers, onAnswer, focused }: { q: Question; answers: 
 }
 
 // ── Elegir el equipo ─────────────────────────────────────────────────────────
+/** Lo que más se toma en parte de pago: ahí arranca la tira de modelos (no en el último que salió). */
+const TYPICAL: Partial<Record<DeviceCategory, string>> = { iphone: 'iPhone 14 Pro' }
+
 function ModelPicker({ category, model, onModel }: { category: DeviceCategory; model: string; onModel: (name: string) => void }) {
   const [q, setQ] = useState('')
+  const start = findModel(model)?.name ?? TYPICAL[category]
   const list = DEVICES.filter((d) => d.category === category && (!q.trim() || matches(d.name, q)))
   if (category === 'android') {
     return <Input value={model} onChange={(e) => onModel(e.target.value)} placeholder="Marca y modelo: Samsung S24 Ultra, Moto G85…" autoComplete="off" />
@@ -157,12 +163,14 @@ function ModelPicker({ category, model, onModel }: { category: DeviceCategory; m
   return (
     <div>
       {list.length > 6 && <SearchField value={q} onChange={setQ} placeholder={`Buscar ${CATEGORY_LABEL[category]}`} className="mb-2" />}
-      <div className="no-scrollbar -mx-4 flex snap-x gap-2 overflow-x-auto px-4 pb-1 [mask-image:linear-gradient(90deg,transparent,#000_14px,#000_calc(100%-14px),transparent)] lg:-mx-6 lg:px-6">
+      <div key={category} className="no-scrollbar relative -mx-4 flex snap-x scroll-px-4 gap-2 overflow-x-auto px-4 py-1 [mask-image:linear-gradient(90deg,transparent,#000_14px,#000_calc(100%-14px),transparent)] lg:-mx-6 lg:px-6">
         {list.map((d) => {
           const on = d.name === model
           return (
             <button
               key={d.name}
+              // Al abrir, el elegido (o el más común) ya queda a la vista.
+              ref={d.name === start ? (el) => { const row = el?.parentElement; if (el && row && !row.dataset.listo) { row.dataset.listo = '1'; row.scrollLeft = el.offsetLeft - row.clientWidth / 2 + el.clientWidth / 2 } } : undefined}
               type="button"
               aria-pressed={on}
               onClick={() => { haptic('soft'); onModel(d.name) }}
@@ -171,7 +179,7 @@ function ModelPicker({ category, model, onModel }: { category: DeviceCategory; m
                 on ? 'bg-surface shadow-[0_0_0_2px_var(--tint)]' : 'bg-fill-4 hoverable:hover:bg-fill-3',
               )}
             >
-              <DeviceThumb model={d.name} color={d.colors[0]} className="h-[58px]" />
+              <DeviceThumb model={d.name} category={d.category} cover className="h-[66px]" />
               <span className={cn('line-clamp-2 text-[12px] leading-[14px]', on ? 'font-semibold text-ink' : 'font-medium text-ink-2')}>{d.name.replace(/^(iPhone|Apple Watch|MacBook) /, '')}</span>
             </button>
           )
@@ -234,7 +242,9 @@ export function TasacionSheet({ tool, open, onOpenChange }: { tool: TasarTool; o
     frame: answers.marco && answers.marco !== 'impecable' ? (answers.marco as 'golpes') : null,
     lens: answers.camaras === 'lente',
   }
-  const tintColor = swatch(color) ?? swatch(model?.colors[0]) ?? '#8e8e93'
+  const tintColor = stageTone(modelName || null, color)
+  const photos = category === 'iphone' && hasInspector(modelName)
+  const marked = focus ? (Object.entries(PART_QUESTION).find(([, k]) => k === focus)?.[0] as Part | undefined) ?? null : null
 
   const goTo = (key: keyof TradeAnswers) => {
     setFocus(key)
@@ -260,7 +270,7 @@ export function TasacionSheet({ tool, open, onOpenChange }: { tool: TasarTool; o
   const pickCategory = (c: DeviceCategory) => {
     setCategory(c)
     const first = DEVICES.find((d) => d.category === c)
-    setModelName(c === 'android' ? '' : first?.name ?? '')
+    setModelName(c === 'android' ? '' : TYPICAL[c] ?? first?.name ?? '')
     setStorage(null)
     setColor(null)
   }
@@ -342,28 +352,43 @@ export function TasacionSheet({ tool, open, onOpenChange }: { tool: TasarTool; o
   const stage = (
     <div
       className="relative overflow-hidden rounded-[26px] bg-fill-4"
-      style={{ background: `radial-gradient(120% 80% at 50% 0%, color-mix(in srgb, ${tintColor} 34%, transparent), transparent 70%), var(--fill-4)` }}
+      style={{ background: stageBackground(tintColor) }}
     >
-      <div className="flex h-[236px] items-center justify-center py-4 lg:h-[250px]" style={{ perspective: 900 }}>
-        <AnimatePresence mode="popLayout" initial={false}>
-          <motion.div
-            key={`${modelName}-${view}`}
-            initial={{ rotateY: view === 'front' ? -90 : 90, opacity: 0 }}
-            animate={{ rotateY: 0, opacity: 1 }}
-            exit={{ rotateY: view === 'front' ? 90 : -90, opacity: 0 }}
-            transition={{ type: 'spring', duration: 0.5, bounce: 0.18 }}
-            className="h-full"
-          >
-            <DeviceArt
-              spec={{ model: modelName || null, category, color: tintColor, view, damage }}
-              className="h-full w-auto drop-shadow-[0_18px_30px_rgba(0,0,0,0.35)]"
-              onPart={(p) => goTo(PART_QUESTION[p])}
-              highlight={focus ? (Object.entries(PART_QUESTION).find(([, k]) => k === focus)?.[0] as Part | undefined) ?? null : null}
-            />
-          </motion.div>
-        </AnimatePresence>
-      </div>
-      {hasBattery && answers.bateria !== null && answers.bateria !== undefined && (
+      {photos ? (
+        <Inspector
+          key={modelName}
+          model={modelName}
+          color={color}
+          damage={damage}
+          highlight={marked}
+          onPart={(p) => goTo(PART_QUESTION[p])}
+          battery={hasBattery ? answers.bateria : null}
+          onBattery={() => goTo('bateria')}
+          batteryColor={batteryColor(answers.bateria)}
+          className="px-4 pt-14 pb-11"
+        />
+      ) : (
+        <div className="flex h-[236px] items-center justify-center py-4 lg:h-[250px]" style={{ perspective: 900 }}>
+          <AnimatePresence mode="popLayout" initial={false}>
+            <motion.div
+              key={`${modelName}-${view}`}
+              initial={{ rotateY: view === 'front' ? -90 : 90, opacity: 0 }}
+              animate={{ rotateY: 0, opacity: 1 }}
+              exit={{ rotateY: view === 'front' ? 90 : -90, opacity: 0 }}
+              transition={{ type: 'spring', duration: 0.5, bounce: 0.18 }}
+              className="h-full"
+            >
+              <DeviceArt
+                spec={{ model: modelName || null, category, color: tintColor, view, damage }}
+                className="h-full w-auto drop-shadow-[0_18px_30px_rgba(0,0,0,0.35)]"
+                onPart={(p) => goTo(PART_QUESTION[p])}
+                highlight={marked}
+              />
+            </motion.div>
+          </AnimatePresence>
+        </div>
+      )}
+      {!photos && hasBattery && answers.bateria !== null && answers.bateria !== undefined && (
         <button type="button" onClick={() => goTo('bateria')} className="glass glass-clear pressable absolute top-3 right-3 flex h-8 items-center gap-1.5 rounded-full px-2.5 text-[13px] font-semibold">
           <BatteryFull size={18} weight="fill" style={{ color: batteryColor(answers.bateria) }} />
           <span className="nums">{answers.bateria} %</span>
@@ -372,12 +397,13 @@ export function TasacionSheet({ tool, open, onOpenChange }: { tool: TasarTool; o
       <span className="absolute top-3 left-3 inline-flex h-8 items-center rounded-full px-3 text-[13px] font-semibold text-white" style={{ background: `var(--${GRADE_COLOR[result.grade]})` }}>
         {GRADE_LABEL[result.grade]}
       </span>
-      {hasFront && (
+      {photos && color && <span className="absolute top-3 right-3 inline-flex h-8 max-w-[50%] items-center truncate rounded-full bg-fill-3 px-3 text-[13px] font-medium text-ink-2">{color}</span>}
+      {!photos && hasFront && (
         <button type="button" onClick={() => { haptic('soft'); setView((v) => (v === 'back' ? 'front' : 'back')) }} className="glass glass-clear pressable absolute right-3 bottom-3 flex h-9 items-center gap-1.5 rounded-full px-3 text-[13px] font-semibold">
           <ArrowsClockwise size={15} weight="bold" /> {view === 'back' ? 'Ver frente' : 'Ver atrás'}
         </button>
       )}
-      <p className="pointer-events-none absolute bottom-3.5 left-4 text-[12px] leading-4 text-ink-2">Tocá una parte para marcarla</p>
+      <p className={cn('pointer-events-none absolute bottom-3 text-[12px] leading-4 text-ink-2', photos ? 'inset-x-0 text-center' : 'left-4')}>Tocá una parte para marcarla</p>
     </div>
   )
 
@@ -470,8 +496,8 @@ export function TasacionSheet({ tool, open, onOpenChange }: { tool: TasarTool; o
           {wantsList.length > 0 && (
             <div className="no-scrollbar -mx-1 mt-2 flex gap-1.5 overflow-x-auto px-1">
               {wantsList.map((e) => (
-                <button key={e.key} type="button" onClick={() => setWantsKey(e.key)} className={cn('pressable flex shrink-0 items-center gap-2 rounded-full py-1 pr-3 pl-1.5 text-[13px] font-medium', wanted?.key === e.key ? 'bg-ink text-canvas' : 'bg-fill-3 text-ink-2')}>
-                  <DeviceThumb model={e.model} color={e.stockColors[0] ?? e.offerColors[0]} category={e.category as DeviceCategory} className="h-6" />
+                <button key={e.key} type="button" onClick={() => setWantsKey(e.key)} className={cn('pressable flex shrink-0 items-center gap-2 rounded-full py-1 pr-3 pl-1 text-[13px] font-medium', wanted?.key === e.key ? 'bg-ink text-canvas' : 'bg-fill-3 text-ink-2')}>
+                  <DeviceTile model={e.model ?? e.label} color={e.stockColors[0] ?? e.offerColors[0]} category={e.category as DeviceCategory} cover size={28} className="!rounded-full" />
                   {e.label}
                 </button>
               ))}
@@ -539,23 +565,7 @@ export function TasacionSheet({ tool, open, onOpenChange }: { tool: TasarTool; o
             )}
           </div>
         )}
-        {model && model.colors.length > 0 && (
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            {model.colors.map((c) => (
-              <button
-                key={c}
-                type="button"
-                title={c}
-                aria-label={c}
-                aria-pressed={color === c}
-                onClick={() => { haptic('soft'); setColor(c) }}
-                className={cn('pressable size-8 rounded-full ring-offset-2 ring-offset-surface transition-shadow duration-200', color === c ? 'ring-2 ring-tint' : 'ring-1 ring-line-strong')}
-                style={{ background: swatch(c) ?? 'var(--fill)' }}
-              />
-            ))}
-            {color && <span className="text-[13px] text-ink-2">{color}</span>}
-          </div>
-        )}
+        {model && model.colors.length > 0 && <ColorPhones model={model.name} category={category} value={color} onChange={setColor} className="mt-3" />}
       </section>
 
       {hasBattery && (
@@ -627,7 +637,7 @@ export function TasacionSheet({ tool, open, onOpenChange }: { tool: TasarTool; o
 export function TasacionResumen({ model, storage, color, offer, grade, children }: { model: string; storage?: string | null; color?: string | null; offer: number; grade?: string | null; children?: ReactNode }) {
   return (
     <div className="flex items-center gap-3">
-      <DeviceThumb model={model} color={color} className="h-11" />
+      <DeviceTile model={model} color={color} size={42} />
       <div className="min-w-0 flex-1">
         <p className="truncate text-[14.5px] leading-[19px] font-medium lg:text-[13px]">{model}{storage ? ` ${storage.replace('GB', ' GB')}` : ''}</p>
         <p className="text-[12.5px] leading-4 text-ink-2">{grade && grade in GRADE_LABEL ? GRADE_LABEL[grade as Grade] : 'Tasado'}{children}</p>

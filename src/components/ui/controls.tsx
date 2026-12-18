@@ -14,7 +14,8 @@ export function Segmented<T extends string>({
 }: {
   value: T
   onChange: (v: T) => void
-  options: { value: T; label: ReactNode; badge?: number }[]
+  /** `title`: el nombre de la opción cuando la etiqueta es sólo un ícono. */
+  options: { value: T; label: ReactNode; badge?: number; title?: string }[]
   className?: string
   size?: 'sm' | 'md'
 }) {
@@ -36,6 +37,8 @@ export function Segmented<T extends string>({
             type="button"
             role="tab"
             aria-selected={on}
+            aria-label={o.title}
+            title={o.title}
             onClick={() => {
               if (!on) {
                 haptic('soft')
@@ -54,7 +57,8 @@ export function Segmented<T extends string>({
                 className="absolute inset-0 -z-10 rounded-full bg-surface shadow-[0_2px_8px_-2px_rgba(0,0,0,0.18),0_0_0_0.5px_rgba(0,0,0,0.04)] dark:bg-[#636366]"
               />
             )}
-            <span className="truncate">{o.label}</span>
+            {/* Con renglón propio: cortar con «…» no puede comerse la cola de la «g» ni de la «p». */}
+            <span className="truncate leading-[1.45]">{o.label}</span>
             {!!o.badge && (
               <span className="nums rounded-full bg-tint px-1.5 py-px text-[11px] leading-[14px] font-semibold text-on-tint">
                 {o.badge > 99 ? '99+' : o.badge}

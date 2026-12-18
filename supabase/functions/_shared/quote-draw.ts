@@ -3,8 +3,8 @@
 // Las imágenes de presupuesto: las plantillas, dibujadas a mano en un canvas.
 //
 // PURO: no sabe si corre en el navegador o en el servidor. Recibe un contexto
-// 2D y un «entorno» (DrawEnv) que pone las letras y los dibujos de los equipos.
-// En la app lo arma src/lib/presupuestos/render.ts; cuando Tex responde solo,
+// 2D y un «entorno» (DrawEnv) que pone las letras y las fotos de los equipos (o
+// su dibujo, si de ese modelo no hay foto). En la app lo arma src/lib/presupuestos/render.ts; cuando Tex responde solo,
 // supabase/functions/_shared/quote-render.ts (con Skia). Las plantillas son las
 // mismas: Tex sólo completa los campos.
 //
@@ -20,9 +20,10 @@
 // =============================================================================
 
 import { swatch } from './colors.ts'
-import { darken, isLight, lighten, mix } from './device-art.ts'
+import { darken, isLight, lighten, luminance, mix } from './device-art.ts'
+import { toneOf } from './photos.ts'
 import {
-  conditionLine, FORMATS, isOptions, MAX_OPTIONS, type OptionTotals, type QuoteDraft, type QuoteItem, type QuoteLook, type QuoteTemplate,
+  ACCENT_DEVICE, conditionLine, FORMATS, isOptions, MAX_OPTIONS, type OptionTotals, type QuoteDraft, type QuoteItem, type QuoteLook, type QuoteTemplate,
   type QuoteTotals,
 } from './presupuesto.ts'
 
@@ -68,11 +69,24 @@ export interface Ctx {
   createRadialGradient(x0: number, y0: number, r0: number, x1: number, y1: number, r1: number): Grad
 }
 
-/** El dibujo de un equipo, listo para drawImage. */
+/** Un equipo listo para drawImage: su foto sin fondo o su dibujo. */
 export interface ArtImage {
   img: unknown
   /** ancho / alto */
   ratio: number
+}
+
+export interface ArtRequest {
+  model: string | null
+  category: string | null
+  /** El color como lo escribió el proveedor («Azul»): elige la foto. */
+  name: string | null
+  /** Y como #hex, para el dibujo. */
+  color: string | null
+  /** duo: dorso y frente · back: sólo el dorso (para lugares angostos). */
+  view: 'duo' | 'back'
+  /** El tamaño justo para donde va: una foto grande achicada de golpe sale con los bordes dentados (en Skia). */
+  size: 's' | 'm' | 'l'
 }
 
 export interface DrawEnv {
@@ -80,7 +94,7 @@ export interface DrawEnv {
   fonts: { sans: string; mono: string }
   /** Si el canvas sabe espaciar letras (letterSpacing); si no, se hace a mano. */
   tracking: boolean
-  art(spec: { model: string | null; category: string | null; color: string | null }): Promise<ArtImage | null>
+  art(spec: ArtRequest): Promise<ArtImage | null>
 }
 
 export interface QuoteOrg {
@@ -322,6 +336,12 @@ function pill(ctx: C, label: string, x: number, top: number, size: number, color
   return w
 }
 
+/** Una imagen, siempre opaca: el canvas de Skia le aplica la transparencia del último relleno. */
+function image(ctx: C, img: unknown, x: number, y: number, w: number, h: number) {
+  ctx.fillStyle = '#000000'
+  ctx.drawImage(img, x, y, w, h)
+}
+
 function drawContain(ctx: C, img: unknown, ratio: number, x: number, y: number, w: number, h: number, align: 'center' | 'left' = 'center') {
   let dw = w
   let dh = w / ratio
@@ -330,8 +350,39 @@ function drawContain(ctx: C, img: unknown, ratio: number, x: number, y: number, 
     dw = h * ratio
   }
   const dx = align === 'center' ? x + (w - dw) / 2 : x
-  ctx.drawImage(img, dx, y + (h - dh) / 2, dw, dh)
+  image(ctx, img, dx, y + (h - dh) / 2, dw, dh)
   return { x: dx, y: y + (h - dh) / 2, w: dw, h: dh }
+}
+
+/** De las dos fotos de un equipo, la que llena mejor ese lugar: en uno angosto el par queda chiquito. */
+function bestArt(q: { art: ArtImage | null; back: ArtImage | null }, w: number, h: number): ArtImage | null {
+  if (!q.art || !q.back) return q.art ?? q.back
+  return Math.min(h, w / q.art.ratio) >= Math.min(h, w / q.back.ratio) * 0.72 ? q.art : q.back
+}
+
+/** El equipo en su lugar; si hay canje, el que entrega (más chico, apagado) y una flecha. Los dos apoyados en el mismo piso. */
+function heroAt(ctx: C, p: Prepared, x: number, y: number, w: number, h: number, o: { arrow: string; shadow: string; blur: number; drop: number }) {
+  if (!p.hero) return
+  if (!p.old) {
+    shadow(ctx, o.shadow, o.blur, o.drop)
+    drawContain(ctx, p.hero.img, p.hero.ratio, x, y, w, h)
+    noShadow(ctx)
+    return
+  }
+  const gap = 150
+  const small = 0.74
+  const hh = Math.min(h, (w - gap) / (p.hero.ratio + small * p.old.ratio))
+  const oh = hh * small
+  const total = hh * p.hero.ratio + oh * p.old.ratio + gap
+  const left = x + (w - total) / 2
+  const floor = y + (h + hh) / 2
+  ctx.globalAlpha = 0.72
+  image(ctx, p.old.img, left, floor - oh, oh * p.old.ratio, oh)
+  ctx.globalAlpha = 1
+  arrow(ctx, left + oh * p.old.ratio + gap / 2 - 30, floor - oh / 2, 60, o.arrow)
+  shadow(ctx, o.shadow, o.blur, o.drop)
+  image(ctx, p.hero.img, left + oh * p.old.ratio + gap, floor - hh, hh * p.hero.ratio, hh)
+  noShadow(ctx)
 }
 
 // ── Plata ────────────────────────────────────────────────────────────────────
@@ -342,7 +393,9 @@ const ars = (v: number) => `$ ${n0(v)}`
 // ── Lo que tiene cada presupuesto ────────────────────────────────────────────
 interface PreparedOption {
   o: OptionTotals
+  /** El par (dorso y frente) y sólo el dorso: cada lugar usa el que lo llena mejor. */
   art: ArtImage | null
+  back: ArtImage | null
   /** Corto si todas son del mismo modelo («128 GB»); si no, el nombre entero. */
   name: string
   cond: string
@@ -361,7 +414,6 @@ export interface Prepared {
   hero: ArtImage | null
   /** El equipo que entrega (canje). */
   old: ArtImage | null
-  thumbs: (ArtImage | null)[]
   /** Modo opciones: cada una con su dibujo. */
   options: PreparedOption[] | null
   /** El modelo que comparten todas las opciones (para el título). */
@@ -391,30 +443,82 @@ function optionName(i: QuoteItem, common: string | null): string {
   return pretty(i.title)
 }
 
-/** Junta lo que hace falta para dibujar (los dibujos de los equipos tardan: se piden juntos). */
+function hsl(hex: string): [h: number, s: number, l: number, chroma: number] {
+  const [r, g, b] = [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16) / 255)
+  const max = Math.max(r, g, b)
+  const min = Math.min(r, g, b)
+  const d = max - min
+  const l = (max + min) / 2
+  const h = d === 0 ? 0 : max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4
+  return [h * 60, d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1)), l, d]
+}
+function fromHsl(h: number, s: number, l: number): string {
+  const f = (n: number) => {
+    const k = (n + h / 30) % 12
+    return Math.round(255 * (l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, '0')
+  }
+  return `#${f(0)}${f(8)}${f(4)}`
+}
+
+/**
+ * El color del equipo, llevado a lo que cada plantilla puede usar: de fondo va
+ * tal cual (un blanco, apenas plateado); como letra sobre papel blanco, más
+ * oscuro pero igual de vivo; y como brillo sobre negro, más claro. Un blanco, un
+ * plata o un negro no dan un color: donde hace falta uno, queda el de la plantilla.
+ */
+function deviceAccent(tone: string, template: QuoteTemplate): string {
+  const L = luminance(tone)
+  const [h, s, , chroma] = hsl(tone)
+  if (template === 'vidriera' || template === 'wallet') return L > 0.78 ? mix(tone, '#aeb6c4', 0.45) : L < 0.012 ? '#1c1c1e' : tone
+  if (chroma < 0.054) return TEMPLATE_ACCENT[template]
+  if (template === 'keynote') return L < 0.06 ? lighten(tone, 0.32) : tone
+  // Los colores claros de Apple son casi grises: oscurecidos sin más quedan barro.
+  const sat = Math.max(Math.min(s, 0.8), Math.min(0.6, 0.28 + chroma * 1.5))
+  let l = 0.46
+  while (l > 0.16 && luminance(fromHsl(h, sat, l)) > 0.17) l -= 0.02
+  return fromHsl(h, sat, l)
+}
+
+/** El acento como letra sobre blanco: si es claro (un beige, un celeste), se oscurece hasta que se lea. */
+function onWhite(c: string): string {
+  if (luminance(c) <= 0.2) return c
+  const [h, s, , chroma] = hsl(c)
+  const sat = chroma < 0.054 ? s * 0.3 : Math.max(Math.min(s, 0.8), Math.min(0.6, 0.28 + chroma * 1.5))
+  let l = 0.5
+  while (l > 0.16 && luminance(fromHsl(h, sat, l)) > 0.2) l -= 0.02
+  return fromHsl(h, sat, l)
+}
+
+/** Junta lo que hace falta para dibujar (las fotos tardan: se piden juntas). */
 export async function prepareQuote(input: QuoteRenderInput, env: DrawEnv): Promise<Prepared> {
   const f = FORMATS.find((x) => x.key === input.look.format) ?? FORMATS[0]
   const template = TEMPLATE_KEYS.includes(input.look.template) ? input.look.template : 'caja'
   const items = input.draft.items
-  const art = (model: string | null | undefined, category: string | null | undefined, color: string | null | undefined) =>
-    env.art({ model: model ?? null, category: category ?? null, color: swatch(color) }).catch(() => null)
+  const art = (view: ArtRequest['view'], size: ArtRequest['size'], i: { model?: string | null; title: string; category?: string | null; color?: string | null }) =>
+    env.art({ model: i.model ?? i.title, category: i.category ?? null, name: i.color ?? null, color: swatch(i.color), view, size }).catch(() => null)
   const optionMode = isOptions(input.draft) && !!input.options?.length
   const list = optionMode ? input.options!.slice(0, MAX_OPTIONS) : []
   const main = items.find((i) => DEVICE_CATEGORIES.includes(i.category)) ?? items[0]
-  const [hero, old, ...rest] = await Promise.all([
-    !optionMode && main ? art(main.model ?? main.title, main.category, main.color) : Promise.resolve(null),
-    input.draft.tradeIn ? art(input.draft.tradeIn.model ?? input.draft.tradeIn.title, input.draft.tradeIn.category, input.draft.tradeIn.color) : Promise.resolve(null),
-    ...(optionMode
-      ? list.map((o) => art(o.item.model ?? o.item.title, o.item.category, o.item.color))
-      : items.map((i) => (DEVICE_CATEGORIES.includes(i.category) ? art(i.model ?? i.title, i.category, i.color) : Promise.resolve(null)))),
+  // Qué tan grande va cada una: en renglones son chicas; en columnas, en el ticket o adelante en la wallet, grandes.
+  const front = Math.max(0, list.findIndex((o) => o.item.pick))
+  const rowsMode = list.length > 3 && template !== 'ticket'
+  const nothing = Promise.resolve(null)
+  const [hero, old, duos, backs] = await Promise.all([
+    !optionMode && main ? art('duo', 'l', main) : nothing,
+    input.draft.tradeIn ? art('back', optionMode ? 's' : 'l', input.draft.tradeIn) : nothing,
+    Promise.all(list.map((o, i) => (template === 'ticket' ? nothing : template === 'wallet' ? (i === front ? art('duo', 'l', o.item) : nothing) : art('duo', rowsMode ? 'm' : 'l', o.item)))),
+    Promise.all(list.map((o) => art('back', rowsMode || template === 'wallet' ? 'm' : 'l', o.item))),
   ])
   const common = optionMode ? commonModel(list.map((o) => o.item)) : null
+  // El color: el que eligió el local, el de la plantilla o el del equipo (la opción recomendada, si hay).
+  const shown = optionMode ? (list.find((o) => o.item.pick) ?? list[0]).item : main
+  const tone = input.look.accent === ACCENT_DEVICE && shown ? toneOf(shown.model ?? shown.title, shown.color) : null
+  const accent = tone ? deviceAccent(tone, template) : input.look.accent && input.look.accent !== ACCENT_DEVICE ? input.look.accent : TEMPLATE_ACCENT[template]
   return {
-    input, env, template, W: f.w, H: f.h, accent: input.look.accent ?? TEMPLATE_ACCENT[template], hero, old,
-    thumbs: optionMode ? [] : rest,
+    input, env, template, W: f.w, H: f.h, accent, hero, old,
     options: optionMode
       ? list.map((o, i) => ({
-        o, art: rest[i] ?? null, name: optionName(o.item, common), cond: conditionLine(o.item), color: o.item.color ?? null,
+        o, art: duos[i] ?? null, back: backs[i] ?? null, name: optionName(o.item, common), cond: conditionLine(o.item), color: o.item.color ?? null,
         isNew: (o.item.condition ?? 'new') === 'new',
       }))
       : null,
@@ -430,7 +534,7 @@ function logo(ctx: C, p: Prepared, x: number, y: number, maxW: number, h: number
     const w = Math.min(maxW, h * ratio)
     const dh = w / ratio
     const dx = align === 'center' ? x - w / 2 : x
-    ctx.drawImage(org.logo, dx, y + (h - dh) / 2, w, dh)
+    image(ctx, org.logo, dx, y + (h - dh) / 2, w, dh)
     return w
   }
   return text(ctx, org.name, x, y + h * 0.74, { size: h * 0.62, weight: 700, color, align, maxWidth: maxW, minSize: 24 })
@@ -447,22 +551,20 @@ interface Row {
   detail: string | null
   amount: string
   kind: 'item' | 'canje' | 'descuento'
-  thumb: ArtImage | null
 }
 
 function rows(p: Prepared): Row[] {
   const { draft } = p.input
-  const out: Row[] = draft.items.map((i, k) => ({
+  const out: Row[] = draft.items.map((i) => ({
     title: i.qty > 1 ? `${i.qty} × ${i.title}` : i.title,
     detail: i.detail || [i.color, i.condition === 'used' ? 'Usado' : i.condition === 'cpo' ? 'Reacondicionado' : null].filter(Boolean).join(' · ') || null,
     amount: usd(i.unitUsd * Math.max(1, i.qty)),
     kind: 'item',
-    thumb: p.thumbs[k] ?? null,
   }))
   if (draft.tradeIn && p.input.totals.tradeIn > 0) {
-    out.push({ title: `Tu ${draft.tradeIn.title}`, detail: draft.tradeIn.detail || 'En parte de pago', amount: `− ${usd(p.input.totals.tradeIn)}`, kind: 'canje', thumb: p.old })
+    out.push({ title: `Tu ${draft.tradeIn.title}`, detail: draft.tradeIn.detail || 'En parte de pago', amount: `− ${usd(p.input.totals.tradeIn)}`, kind: 'canje' })
   }
-  if (p.input.totals.discount > 0) out.push({ title: 'Descuento', detail: null, amount: `− ${usd(p.input.totals.discount)}`, kind: 'descuento', thumb: null })
+  if (p.input.totals.discount > 0) out.push({ title: 'Descuento', detail: null, amount: `− ${usd(p.input.totals.discount)}`, kind: 'descuento' })
   return out
 }
 
@@ -553,22 +655,7 @@ function caja(ctx: C, p: Prepared) {
   ctx.fillStyle = glow
   ctx.fillRect(0, trayY, W, trayH)
   ctx.restore()
-  const artH = trayH - 44
-  if (p.hero) {
-    shadow(ctx, 'rgba(0,0,0,0.26)', 44, 24)
-    if (p.old) {
-      ctx.globalAlpha = 0.55
-      drawContain(ctx, p.old.img, p.old.ratio, W / 2 - 360, trayY + 64, 240, artH - 80)
-      ctx.globalAlpha = 1
-      noShadow(ctx)
-      arrow(ctx, W / 2 - 100, trayY + trayH / 2, 60, mix(gray, '#ffffff', 0.25))
-      shadow(ctx, 'rgba(0,0,0,0.26)', 44, 24)
-      drawContain(ctx, p.hero.img, p.hero.ratio, W / 2 - 16, trayY + 22, 340, artH)
-    } else {
-      drawContain(ctx, p.hero.img, p.hero.ratio, M, trayY + 22, W - M * 2, artH)
-    }
-    noShadow(ctx)
-  }
+  heroAt(ctx, p, M, trayY + 22, W - M * 2, trayH - 44, { arrow: mix(gray, '#ffffff', 0.25), shadow: 'rgba(0,0,0,0.26)', blur: 44, drop: 24 })
 
   // El nombre del producto (o el título, si son varios).
   let y = trayY + trayH + 86
@@ -617,8 +704,9 @@ function keynoteBackground(ctx: C, p: Prepared) {
   ctx.fillStyle = '#000'
   ctx.fillRect(0, 0, W, H)
   const glow = ctx.createRadialGradient(W / 2, H * 0.3, 20, W / 2, H * 0.3, W * 0.85)
-  glow.addColorStop(0, `${accent}aa`)
-  glow.addColorStop(0.45, `${accent}33`)
+  const pale = luminance(accent) > 0.42
+  glow.addColorStop(0, `${accent}${pale ? '58' : 'aa'}`)
+  glow.addColorStop(0.45, `${accent}${pale ? '1f' : '33'}`)
   glow.addColorStop(1, '#00000000')
   ctx.fillStyle = glow
   ctx.fillRect(0, 0, W, H)
@@ -680,7 +768,7 @@ function keynote(ctx: C, p: Prepared) {
       ctx.globalAlpha = 0.2 * (1 - k / steps) ** 1.6
       ctx.translate(0, (r.y + r.h) * 2 + 8)
       ctx.scale(1, -1)
-      ctx.drawImage(p.hero.img, r.x, r.y, r.w, r.h)
+      image(ctx, p.hero.img, r.x, r.y, r.w, r.h)
       ctx.restore()
     }
   }
@@ -752,9 +840,10 @@ function cuotasSticker(ctx: C, p: Prepared, x: number, y: number, r: number) {
   ctx.fill()
   noShadow(ctx)
   const k = r / 138
-  text(ctx, 'Hasta', 0, -50 * k, { size: 28 * k, weight: 600, color: darken(accent, 0.2), align: 'center' })
-  text(ctx, `${best.installments}`, 0, 34 * k, { size: 112 * k, weight: 800, color: darken(accent, 0.1), align: 'center', family: 'rounded' })
-  text(ctx, 'cuotas', 0, 76 * k, { size: 30 * k, weight: 700, color: darken(accent, 0.2), align: 'center' })
+  const tone = onWhite(accent)
+  text(ctx, 'Hasta', 0, -50 * k, { size: 28 * k, weight: 600, color: darken(tone, 0.12), align: 'center' })
+  text(ctx, `${best.installments}`, 0, 34 * k, { size: 112 * k, weight: 800, color: tone, align: 'center', family: 'rounded' })
+  text(ctx, 'cuotas', 0, 76 * k, { size: 30 * k, weight: 700, color: darken(tone, 0.12), align: 'center' })
   ctx.restore()
 }
 
@@ -780,10 +869,16 @@ function vidriera(ctx: C, p: Prepared) {
   // El equipo, inclinado.
   if (p.hero) {
     ctx.save()
-    ctx.translate(W * 0.62, stageTop + stageH / 2)
-    ctx.rotate((-9 * Math.PI) / 180)
+    // Inclinado ocupa más que parado: se calcula para que no pise el título ni se salga por la derecha.
+    const cos = Math.cos(0.157)
+    const sin = Math.sin(0.157)
+    const at = H > 1500 ? 0.56 : 0.62
+    const r = p.hero.ratio
+    const hh = Math.min(stageH / (cos + sin * r), (2 * (W * (1 - at) - 40)) / (cos * r + sin))
+    ctx.translate(W * at, stageTop + stageH / 2)
+    ctx.rotate(-0.157)
     shadow(ctx, 'rgba(0,0,0,0.35)', 60, 34)
-    drawContain(ctx, p.hero.img, p.hero.ratio, -stageH * 0.3, -stageH / 2, stageH * 0.6, stageH)
+    image(ctx, p.hero.img, (-hh * r) / 2, -hh / 2, hh * r, hh)
     ctx.restore()
     noShadow(ctx)
   }
@@ -821,7 +916,25 @@ function vidrieraFooter(ctx: C, p: Prepared, M: number, footTop: number, ink: st
 }
 
 // ── Ticket: el comprobante de papel ──────────────────────────────────────────
-function ticketPaper(ctx: C, p: Prepared, ph: number): { py: number; pw: number; px: number } {
+/** Los equipos asoman detrás del papel, como abrochados al ticket. `front`: cuál va adelante. */
+function ticketPeek(ctx: C, p: Prepared, arts: ArtImage[], front: number, py: number) {
+  // Tan grandes como entren a lo ancho, pero siempre con la parte de abajo tapada por el papel.
+  const n = arts.length
+  const ratio = Math.max(...arts.map((a) => a.ratio))
+  const h = Math.min((py - 46) / (n > 1 ? 0.5 : 0.46), (p.W - 190) / (ratio * (1 + 0.84 * (n - 1))))
+  const top = Math.max(46, py - h * 0.74)
+  const widths = arts.map((a) => h * a.ratio)
+  const step = widths[0] * 0.84
+  const left = (p.W - (step * (n - 1) + widths[n - 1])) / 2
+  const order = arts.map((_, i) => i).sort((a, b) => Math.abs(b - front) - Math.abs(a - front))
+  for (const i of order) {
+    shadow(ctx, 'rgba(0,0,0,0.3)', 40, 14)
+    image(ctx, arts[i].img, left + step * i, top + (i === front ? 0 : 22), widths[i], h)
+  }
+  noShadow(ctx)
+}
+
+function ticketPaper(ctx: C, p: Prepared, ph: number, arts: (ArtImage | null)[] = [], front = 0): { py: number; pw: number; px: number } {
   const { W, H, accent } = p
   const bg = ctx.createLinearGradient(0, 0, 0, H)
   bg.addColorStop(0, mix(accent, '#f2f2f7', 0.72))
@@ -830,7 +943,11 @@ function ticketPaper(ctx: C, p: Prepared, ph: number): { py: number; pw: number;
   ctx.fillRect(0, 0, W, H)
   const pw = W - 180
   const px = 90
-  const py = Math.max(60, (H - ph) / 2)
+  // Si sobra lugar, el papel baja y arriba asoman los equipos; si no, queda centrado.
+  const seen = arts.filter((a): a is ArtImage => !!a)
+  const peek = seen.length > 0 && H - ph >= 230
+  const py = peek ? H - ph - 62 : Math.max(60, (H - ph) / 2)
+  if (peek) ticketPeek(ctx, p, seen, Math.min(front, seen.length - 1), py)
   const tooth = 18
   ctx.save()
   shadow(ctx, 'rgba(0,0,0,0.22)', 50, 24)
@@ -925,7 +1042,7 @@ function ticket(ctx: C, p: Prepared) {
   const rowsH = shown.reduce((a, r) => a + 46 + (r.detail ? 38 : 0) + 10, 0) + (list.length > max ? 40 : 0)
   const totalH = 44 + 96 + 50 + (ars0 ? 42 : 0) + cuotas.length * 40
   const ph = Math.min(H - 120, ticketHeadH(p) + rowsH + totalH + 210)
-  const { py } = ticketPaper(ctx, p, ph)
+  const { py } = ticketPaper(ctx, p, ph, [p.hero])
   let y = ticketHead(ctx, p, py, pw, L, R)
 
   for (const r of shown) {
@@ -1001,25 +1118,12 @@ function wallet(ctx: C, p: Prepared) {
 
   // La franja con el equipo.
   const stripY = cy + 170
-  const stripH = Math.round(ch * (H > 1500 ? 0.36 : 0.33))
+  // En una historia sobra alto: lo usa el equipo (con canje son dos y los limita el ancho).
+  const stripH = H > 1500 ? Math.min(Math.round(ch * 0.46), p.old ? 690 : 9999) : Math.round(ch * 0.33)
   ctx.fillStyle = light ? 'rgba(255,255,255,0.35)' : 'rgba(255,255,255,0.06)'
   ctx.fillRect(cx, stripY, cw, stripH)
   backlight(ctx, cx, stripY, cw, stripH, light ? 0.5 : 0.2)
-  if (p.hero) {
-    shadow(ctx, 'rgba(0,0,0,0.3)', 40, 20)
-    if (p.old) {
-      ctx.globalAlpha = 0.55
-      drawContain(ctx, p.old.img, p.old.ratio, cx + cw / 2 - 300, stripY + 50, 200, stripH - 100)
-      ctx.globalAlpha = 1
-      noShadow(ctx)
-      arrow(ctx, cx + cw / 2 - 82, stripY + stripH / 2, 52, ink)
-      shadow(ctx, 'rgba(0,0,0,0.3)', 40, 20)
-      drawContain(ctx, p.hero.img, p.hero.ratio, cx + cw / 2 - 10, stripY + 24, 280, stripH - 48)
-    } else {
-      drawContain(ctx, p.hero.img, p.hero.ratio, cx, stripY + 24, cw, stripH - 48)
-    }
-    noShadow(ctx)
-  }
+  heroAt(ctx, p, cx + 30, stripY + 24, cw - 60, stripH - 48, { arrow: ink, shadow: 'rgba(0,0,0,0.3)', blur: 40, drop: 20 })
 
   // Los campos.
   let y = stripY + stripH + 74
@@ -1121,8 +1225,9 @@ function tradeStrip(ctx: C, p: Prepared, x: number, y: number, w: number, st: { 
   fillR(ctx, x, y, w, h, 30, st.bg)
   let tx = x + 30
   if (first.tradeIn > 0 && p.old) {
-    drawContain(ctx, p.old.img, p.old.ratio, x + 22, y + 14, 48, h - 28)
-    tx = x + 92
+    fillR(ctx, x + 14, y + 12, 68, h - 24, 18, isLight(st.ink) ? 'rgba(255,255,255,0.2)' : 'rgba(0,0,0,0.06)')
+    drawContain(ctx, p.old.img, p.old.ratio, x + 20, y + 18, 56, h - 36)
+    tx = x + 100
   }
   const t = p.input.draft.tradeIn
   const main = first.tradeIn > 0 && t ? `Tomamos tu ${pretty(t.title)} en ${usd(first.tradeIn)}` : `${usd(first.discount)} de descuento`
@@ -1163,15 +1268,17 @@ function columnsLayout(ctx: C, p: Prepared, w: number, h: number): ColLayout {
   const gap = n === 2 ? 24 : 16
   const cw = (w - gap * (n - 1)) / n
   const pad = n === 2 ? 30 : 22
-  const nameSize = n === 2 ? 40 : 32
-  const priceSize = n === 2 ? 70 : 54
-  const small = n === 2 ? 26 : 23
+  // En una historia hay alto de sobra: crece la letra (el ancho no da para más foto).
+  const big = h > 1000 ? 1.16 : 1
+  const nameSize = Math.round((n === 2 ? 40 : 32) * big)
+  const priceSize = Math.round((n === 2 ? 70 : 54) * (n === 2 ? big : 1.08))
+  const small = Math.round((n === 2 ? 26 : 23) * big)
   const nameLines = Math.max(...opts.map((q) => wrap(ctx, q.name, cw - pad * 2, nameSize, 700, 2).length))
   const anyColor = opts.some((q) => q.color)
   const anyTrade = opts[0].o.tradeIn > 0
   const showArs = p.input.look.showArs && opts.some((q) => q.o.totalArs > 0)
   const showCuotas = opts.some((q) => optCuotas(p, q))
-  const badge = anyPick(p) ? 52 : 0
+  const badge = anyPick(p) ? Math.round(52 * big) : 0
   const textH = nameLines * nameSize * 1.12 + 20 + small * 1.85 + (anyColor ? small + 14 : 0) + 34
     + (anyTrade ? small + 12 : 0) + priceSize + (showArs ? small + 14 : 0) + (showCuotas ? small + 14 : 0)
   const artH = Math.min(h * 0.6, h - textH - pad * 2 - badge - 16)
@@ -1197,9 +1304,10 @@ function optionColumns(ctx: C, p: Prepared, x0: number, y0: number, w: number, h
       pill(ctx, 'Recomendada', cx, y0 + 18, small - 2, st.pick)
     }
     st.stage?.(x, y0 + badge, cw, artH + pad * 2)
-    if (q.art) {
+    const art = bestArt(q, cw - pad, artH)
+    if (art) {
       shadow(ctx, st.artShadow, 36, 18)
-      drawContain(ctx, q.art.img, q.art.ratio, x + pad, y0 + pad + badge, cw - pad * 2, artH)
+      drawContain(ctx, art.img, art.ratio, x + pad / 2, y0 + pad + badge, cw - pad, artH)
       noShadow(ctx)
     }
 
@@ -1258,11 +1366,12 @@ function optionRows(ctx: C, p: Prepared, x0: number, y0: number, w: number, h: n
       noShadow(ctx)
     }
     if (q.o.item.pick) strokeR(ctx, x0 + 2, y + 2, w - 4, rh - 4, tier === 'tight' ? 22 : 28, st.ring, 4)
-    const aw = rh * 0.56
+    const aw = rh * 0.72
     st.stage?.(x0 + 6, y + 4, aw + 28, rh - 8)
-    if (q.art) {
+    const art = bestArt(q, aw, rh - 24)
+    if (art) {
       shadow(ctx, st.artShadow, 20, 10)
-      drawContain(ctx, q.art.img, q.art.ratio, x0 + 20, y + 12, aw, rh - 24)
+      drawContain(ctx, art.img, art.ratio, x0 + 20, y + 12, aw, rh - 24)
       noShadow(ctx)
     }
     const tx = x0 + 20 + aw + 20
@@ -1373,8 +1482,8 @@ function vidrieraOptions(ctx: C, p: Prepared) {
   const bottom = footTop - 26 - (strip ? strip + 18 : 0)
   optionsGrid(ctx, p, M - 20, top, W - (M - 20) * 2, bottom - top, {
     card: () => '#ffffff', cardShadow: 'rgba(0,0,0,0.18)',
-    ink: '#141414', soft: '#6e6e73', accent: darken(accent, 0.18),
-    newPill: [mix(accent, '#ffffff', 0.85), darken(accent, 0.35)], otherPill: ['#efeff3', '#3a3a3c'],
+    ink: '#141414', soft: '#6e6e73', accent: onWhite(darken(accent, 0.1)),
+    newPill: [mix(onWhite(accent), '#ffffff', 0.86), onWhite(darken(accent, 0.3))], otherPill: ['#efeff3', '#3a3a3c'],
     pick: [accent, isLight(accent) ? '#141414' : '#ffffff'], ring: darken(accent, 0.1), artShadow: 'rgba(0,0,0,0.22)',
     outside: ink,
   })
@@ -1400,7 +1509,11 @@ function ticketOptions(ctx: C, p: Prepared) {
   let n = opts.length
   while (n > 1 && total(lvl, n) > room) n--
   const ph = Math.min(room, total(lvl, n))
-  const { py } = ticketPaper(ctx, p, ph)
+  const best = opts.findIndex((q) => q.o.item.pick)
+  // Si no entran todas, la recomendada va igual (en lugar de la última que entraba).
+  const list = opts.map((q, i) => ({ q, i })).filter(({ i }) => (best >= n ? i < n - 1 || i === best : i < n))
+  const peek = opts.slice(0, 4)
+  const { py } = ticketPaper(ctx, p, ph, peek.map((q) => q.back), Math.max(0, peek.findIndex((q) => q.o.item.pick)))
   let y = ticketHead(ctx, p, py, pw, L, R, lvl)
 
   if (trade) {
@@ -1420,7 +1533,7 @@ function ticketOptions(ctx: C, p: Prepared) {
     line(ctx, L, y, R, y, '#c7c7cc', 3, [10, 10])
   }
 
-  opts.slice(0, n).forEach((q, i) => {
+  list.forEach(({ q, i }, k) => {
     const best = optCuotas(p, q)
     if (lvl === 0) {
       y += 36
@@ -1445,7 +1558,7 @@ function ticketOptions(ctx: C, p: Prepared) {
       text(ctx, `${best.installments} cuotas de ${ars(best.per)}`, R, y, { size: 27, weight: 600, color: darken(accent, 0.25), align: 'right' })
     }
     y += 34
-    if (i < n - 1) line(ctx, L, y - 8, R, y - 8, '#e5e5ea', 2)
+    if (k < n - 1) line(ctx, L, y - 8, R, y - 8, '#e5e5ea', 2)
   })
   if (n < opts.length) {
     y += 30
@@ -1480,9 +1593,18 @@ function walletOptions(ctx: C, p: Prepared) {
     noShadow(ctx)
     const mid = y + strip * 0.56
     let lx = L0
-    if (q.art) {
-      drawContain(ctx, q.art.img, q.art.ratio, L0 - 6, y + 14, strip * 0.38, strip - 30)
-      lx = L0 + strip * 0.38 + 8
+    const art = q.back ?? q.art
+    if (art) {
+      // Asoma desde la tarjeta de adelante: se ve la mitad de arriba, donde está la cámara.
+      const aw = strip * 0.62
+      ctx.save()
+      rrect(ctx, L0 - 10, y + 16, aw + 8, strip + 60, 0)
+      ctx.clip()
+      shadow(ctx, 'rgba(0,0,0,0.25)', 14, 4)
+      image(ctx, art.img, L0 - 6, y + 20, aw, aw / art.ratio)
+      noShadow(ctx)
+      ctx.restore()
+      lx = L0 + aw + 18
     }
     const pw = text(ctx, usd(q.o.total), R, mid + 10, { size: strip > 100 ? 38 : 32, weight: 700, color: ink, align: 'right' })
     text(ctx, pretty(q.o.item.title), lx, mid - 2, { size: strip > 100 ? 30 : 26, weight: 600, color: ink, maxWidth: R - lx - pw - 24 })
@@ -1532,7 +1654,8 @@ function walletOptions(ctx: C, p: Prepared) {
     }
     if (front.o.item.pick) pill(ctx, 'Recomendada', L, stripY + 22, 21, ['rgba(255,255,255,0.92)', '#111111'], 'left')
   } else if (front.o.item.pick) {
-    pill(ctx, 'Recomendada', L, labelY - 70, 21, ['rgba(255,255,255,0.92)', '#111111'], 'left')
+    const label = (front.o.tradeIn > 0 ? 'Te queda' : 'Precio').toUpperCase()
+    pill(ctx, 'Recomendada', L + measure(ctx, label, 22, 600) + 30, labelY - 27, 20, ['rgba(255,255,255,0.92)', '#111111'], 'left')
   }
   text(ctx, (front.o.tradeIn > 0 ? 'Te queda' : 'Precio').toUpperCase(), L, labelY, { size: 22, weight: 600, color: soft, tracking: 0.06 })
   text(ctx, pretty(front.o.item.title), RR, labelY, { size: 26, weight: 600, color: soft, align: 'right', maxWidth: cw * 0.6 })
@@ -1557,4 +1680,102 @@ const DRAW_OPTIONS: Record<QuoteTemplate, (ctx: C, p: Prepared) => void> = {
 export function drawQuote(ctx: Ctx, p: Prepared): void {
   ENV = p.env
   ;(p.options ? DRAW_OPTIONS : DRAW)[p.template](ctx, p)
+}
+
+// =============================================================================
+// «¿Qué colores tenés?»: los equipos que hay, uno al lado del otro y con su
+// nombre. No es un presupuesto, pero sale con las mismas letras y el mismo logo.
+// =============================================================================
+export interface ColorsInput {
+  model: string
+  category: string | null
+  /** Como mucho seis. `here`: está en el local (si no, se pide). */
+  colors: { name: string; here: boolean }[]
+  /** «256 GB desde USD 1.160» */
+  price: string | null
+  look: QuoteLook
+  org: QuoteOrg
+}
+
+export interface PreparedColors {
+  input: ColorsInput
+  env: DrawEnv
+  W: number
+  H: number
+  arts: (ArtImage | null)[]
+}
+
+export async function prepareColors(input: ColorsInput, env: DrawEnv): Promise<PreparedColors> {
+  const colors = input.colors.slice(0, MAX_OPTIONS)
+  const arts = await Promise.all(colors.map((c) =>
+    env.art({ model: input.model, category: input.category, name: c.name, color: swatch(c.name), view: colors.length === 1 ? 'duo' : 'back', size: 'l' }).catch(() => null)))
+  // Con muchos colores los equipos son más angostos: un cuadrado no deja aire de más.
+  return { input: { ...input, colors }, env, W: 1080, H: colors.length > 3 ? 1080 : 1350, arts }
+}
+
+export function drawColors(ctx: Ctx, p: PreparedColors): void {
+  ENV = p.env
+  const { W, H, arts } = p
+  const { look, org, colors, model, price } = p.input
+  const dark = look.template === 'keynote'
+  const ink = dark ? '#f5f5f7' : '#1d1d1f'
+  const gray = dark ? '#a1a1a6' : '#6e6e73'
+  const M = 64
+  const base = { input: { look, org, draft: { items: [] }, totals: {}, number: null }, env: p.env, template: look.template, W, H, accent: '#5e6f94' } as unknown as Prepared
+  if (dark) keynoteBackground(ctx, base)
+  else {
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(0, 0, W, H)
+    logo(ctx, base, M, 56, 380, 76, ink)
+  }
+
+  const n = colors.length
+  const titleY = dark ? 250 : 236
+  const align = dark ? 'center' : 'left'
+  const tx = dark ? W / 2 : M
+  text(ctx, model, tx, titleY, { size: 78, weight: 700, color: ink, align, maxWidth: W - M * 2, minSize: 48 })
+  const sub = [n === 1 ? colors[0].name : `En ${n} colores`, price].filter(Boolean).join('  ·  ')
+  text(ctx, sub, tx, titleY + 56, { size: 34, color: gray, align, maxWidth: W - M * 2 })
+
+  const biz = businessLine(base)
+  const footH = biz ? 96 : 40
+  const mixed = colors.some((c) => c.here) && colors.some((c) => !c.here)
+  const nameSize = n <= 2 ? 38 : n === 3 ? 32 : n === 4 ? 29 : n === 5 ? 27 : 23
+  const slot = (W - (M - 16) * 2) / n
+  const lines = colors.map((c) => wrap(ctx, c.name, slot - 14, nameSize, 600, 2))
+  const labelH = Math.max(...lines.map((l) => l.length)) * nameSize * 1.16 + (mixed ? 58 : 14) + 26
+  const top = titleY + 100
+  const bottom = H - footH - 24
+  if (!dark) {
+    const tray = ctx.createLinearGradient(0, top, 0, bottom)
+    tray.addColorStop(0, '#f5f5f7')
+    tray.addColorStop(1, '#ebebef')
+    fillR(ctx, M - 24, top, W - (M - 24) * 2, bottom - top, 48, tray)
+  }
+  const room = bottom - top - labelH - 72
+  const x0 = M - 16
+  // Todos del mismo alto y parados en el mismo piso.
+  const ratio = Math.max(...arts.map((a) => a?.ratio ?? 0.49))
+  const h = Math.min(room, (slot * (n > 4 ? 0.95 : 0.86)) / ratio)
+  const floor = top + 40 + (room + h) / 2
+  arts.forEach((a, i) => {
+    const cx = x0 + slot * (i + 0.5)
+    if (dark) backlight(ctx, cx - slot / 2, floor - h - 30, slot, h + 60, 0.12)
+    if (a) {
+      const aw = h * a.ratio
+      shadow(ctx, dark ? 'rgba(0,0,0,0.6)' : 'rgba(0,0,0,0.26)', 40, 20)
+      image(ctx, a.img, cx - aw / 2, floor - h, aw, h)
+      noShadow(ctx)
+    }
+    let y = floor + 34 + nameSize
+    for (const l of lines[i]) {
+      text(ctx, l, cx, y, { size: nameSize, weight: 600, color: ink, align: 'center', maxWidth: slot - 10, minSize: 18 })
+      y += nameSize * 1.16
+    }
+    if (mixed) {
+      const here = colors[i].here
+      pill(ctx, here ? 'En el local' : 'A pedido', cx, y - nameSize * 0.6, Math.max(17, nameSize * 0.64), here ? (dark ? ['rgba(48,209,88,0.24)', '#7ee29a'] : ['#dff3e5', '#1f7a3d']) : dark ? ['rgba(255,255,255,0.14)', '#d2d2d7'] : ['#e3e3e8', '#3a3a3c'])
+    }
+  })
+  if (biz) text(ctx, biz, dark ? W / 2 : M, H - 46, { size: 27, color: gray, align, maxWidth: W - M * 2 })
 }

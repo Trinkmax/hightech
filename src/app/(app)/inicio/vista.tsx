@@ -11,10 +11,11 @@ import {
 } from '@phosphor-icons/react'
 import { useOrg, useSession } from '@/lib/app/providers'
 import { minutosEsperando, tonoDeEspera, ultimaFraseDelCliente } from '@/lib/chats/pending'
-import { useSuppliers } from '@/lib/data/business'
+import { useSoldTitles, useStock, useSuppliers } from '@/lib/data/business'
 import { usePending } from '@/lib/data/chats'
 import { useDashboard, useFx, useFxDaily } from '@/lib/data/core'
 import { useFollowUps } from '@/lib/data/followups'
+import type { DeviceCategory } from '@/lib/domain/devices'
 import { DEMO } from '@/lib/supabase/client'
 import { ars, cn, dateTime, firstName, money, num, plaza, plural, timeAgo, usd } from '@/lib/utils'
 import { fxModeLabel } from '@/components/ajustes/labels'
@@ -22,6 +23,8 @@ import { AnimatedNumber, Avatar } from '@/components/ui/bits'
 import { Bars, Sparkline, SplitBar } from '@/components/ui/charts'
 import { Section } from '@/components/ui/list'
 import { HoyCard } from '@/components/agenda/hoy'
+import { PhoneFan, SoldTile } from '@/components/equipos/device-photo'
+import { Podio } from '@/components/equipos/podio'
 import { Screen } from '@/components/shell/screen'
 
 const DIA = new Intl.DateTimeFormat('es-AR', { weekday: 'long', day: 'numeric', month: 'long' })
@@ -58,6 +61,18 @@ export default function InicioPage() {
   const { pilas, now } = usePending()
   const { ready: touches } = useFollowUps()
   const { data: suppliers = [] } = useSuppliers()
+  const { data: stock } = useStock()
+  const { data: sold, isPending: soldPending } = useSoldTitles((dash?.recent ?? []).map((s) => s.id))
+  // Los cuatro equipos más caros que hay (de modelos distintos), para verlos en la tarjeta de stock.
+  const shelf = useMemo(() => {
+    const seen = new Set<string>()
+    return (stock ?? [])
+      .filter((s) => s.kind === 'device' && s.category === 'iphone' && s.status !== 'service')
+      .sort((a, b) => b.price_usd - a.price_usd)
+      .filter((s) => !seen.has(s.model ?? s.title) && seen.add(s.model ?? s.title))
+      .slice(0, 4)
+      .map((s) => ({ key: s.id, model: s.model ?? s.title, color: s.color, category: s.category as DeviceCategory }))
+  }, [stock])
 
   const name = firstName(current.display_name) ?? firstName(session?.user.email?.split('@')[0]) ?? ''
   const waiting = pilas.paraResponder
@@ -231,8 +246,13 @@ export default function InicioPage() {
           {/* Stock */}
           <Section title="Stock" plain action={<Link href="/stock" className="flex items-center gap-0.5 text-[15px] text-tint lg:text-[13px]">Ver <CaretRight size={13} weight="bold" /></Link>}>
             <div className="card p-5">
-              <p className="font-rounded text-[30px] leading-8 font-semibold tracking-[-0.02em]"><AnimatedNumber value={dash?.stock.units ?? 0} /> <span className="font-sans text-[15px] font-normal tracking-normal text-ink-2">equipos</span></p>
-              <p className="nums mt-1 text-[13px] text-ink-2">Valor de venta {usd(dash?.stock.price_usd ?? 0)}</p>
+              <div className="flex items-end justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="font-rounded text-[30px] leading-8 font-semibold tracking-[-0.02em]"><AnimatedNumber value={dash?.stock.units ?? 0} /> <span className="font-sans text-[15px] font-normal tracking-normal text-ink-2">equipos</span></p>
+                  <p className="nums mt-1 text-[13px] text-ink-2">Valor de venta {usd(dash?.stock.price_usd ?? 0)}</p>
+                </div>
+                {shelf.length > 1 && <PhoneFan h={62} items={shelf} className="-mt-1 max-w-[132px] shrink-0" />}
+              </div>
               <SplitBar
                 className="mt-4"
                 parts={[
@@ -285,9 +305,9 @@ export default function InicioPage() {
             ) : (
               (dash?.recent ?? []).map((s) => (
                 <div key={s.id} className="flex items-center gap-3 px-4 py-2.5">
-                  <span className="nums grid size-9 shrink-0 place-items-center rounded-full bg-fill-4 text-[12px] font-semibold text-ink-2">#{s.number}</span>
+                  {soldPending ? <span className="skeleton size-[42px] shrink-0 rounded-[11px]" /> : <SoldTile titles={sold?.[s.id] ?? []} size={42} />}
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[15.5px] font-medium lg:text-[14px]">{s.customer_name ?? 'Sin nombre'}</span>
+                    <span className="block truncate text-[15.5px] font-medium lg:text-[14px]"><span className="nums font-normal text-ink-2">#{s.number}</span> {s.customer_name || 'Consumidor final'}</span>
                     <span className="block truncate text-[12.5px] text-ink-2">{dateTime(s.occurred_at)}{s.seller_name ? ` · ${s.seller_name}` : ''}</span>
                   </span>
                   <span className="nums shrink-0 text-right">
@@ -303,14 +323,7 @@ export default function InicioPage() {
             {(dash?.top ?? []).length === 0 ? (
               <p className="px-4 py-4 text-[15px] text-ink-2 lg:text-[13.5px]">Acá vas a ver tus productos más vendidos.</p>
             ) : (
-              (dash?.top ?? []).map((t, i) => (
-                <div key={t.title} className="flex items-center gap-3 px-4 py-2.5">
-                  <span className="nums w-5 shrink-0 text-center font-rounded text-[17px] font-semibold text-ink-3">{i + 1}</span>
-                  <span className="min-w-0 flex-1 truncate text-[15.5px] font-medium lg:text-[14px]">{t.title}</span>
-                  <span className="nums shrink-0 text-[13px] text-ink-2">{t.units} u.</span>
-                  <span className="nums w-[92px] shrink-0 text-right text-[15px] font-semibold lg:text-[13.5px]">{usd(Number(t.total_usd))}</span>
-                </div>
-              ))
+              <Podio items={dash!.top} />
             )}
           </Section>
         </div>

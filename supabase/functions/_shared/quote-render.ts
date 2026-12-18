@@ -8,13 +8,16 @@
 //  · las letras: Inter y JetBrains Mono (las mismas que usa la app), bajadas
 //    una vez por instancia de Google Fonts en TTF (sin datos del cliente en el
 //    pedido: se baja la letra entera, no «el texto a dibujar»);
-//  · los equipos: el mismo árbol de device-art, pintado con art-paint.ts;
+//  · los equipos: las mismas fotos de la app, bajadas del sitio (una vez por
+//    instancia); lo que no tiene foto, el árbol de device-art pintado con
+//    art-paint.ts;
 //  · el logo: llega en bytes (PNG) y lo decodifica Skia.
 // =============================================================================
 
 import CanvasKitInit from 'npm:canvaskit-wasm@0.40.0'
 import { paintArt, type PaintCtx } from './art-paint.ts'
 import { deviceArt } from './device-art.ts'
+import { photoOf, photoPath, photoRatio } from './photos.ts'
 import { FORMATS } from './presupuesto.ts'
 import { type Ctx, drawQuote, type DrawEnv, prepareQuote, type QuoteRenderInput } from './quote-draw.ts'
 
@@ -71,6 +74,38 @@ function fromDataUrl(url: string): Uint8Array {
   return out
 }
 
+// De dónde se bajan las fotos: el sitio de fonOS y, si no contesta, el repositorio. Son archivos
+// públicos: en el pedido no viaja nada del local ni del cliente.
+const PHOTO_SITES = [Deno.env.get('FONOS_APP_URL'), 'https://hightech-tan.vercel.app', 'https://raw.githubusercontent.com/Trinkmax/hightech/main/public']
+  .filter((u): u is string => !!u).map((u) => u.replace(/\/$/, ''))
+const photoCache = new Map<string, Promise<Uint8Array | null>>()
+
+async function downloadPhoto(path: string): Promise<Uint8Array | null> {
+  for (const site of PHOTO_SITES) {
+    try {
+      const res = await fetch(`${site}${path}`, { signal: AbortSignal.timeout(4000) })
+      const type = res.headers.get('content-type') ?? ''
+      if (res.ok && /image|octet-stream/.test(type)) return new Uint8Array(await res.arrayBuffer())
+      await res.body?.cancel()
+    } catch {
+      // Se prueba con el siguiente; si ninguno anda, va el dibujo.
+    }
+  }
+  return null
+}
+
+function photoBytes(path: string): Promise<Uint8Array | null> {
+  let hit = photoCache.get(path)
+  if (!hit) {
+    if (photoCache.size > 80) photoCache.clear()
+    hit = downloadPhoto(path)
+    photoCache.set(path, hit)
+    // Un corte momentáneo no deja a la instancia sin fotos.
+    void hit.then((b) => { if (!b) photoCache.delete(path) })
+  }
+  return hit
+}
+
 /** Los equipos ya pintados (PNG), por modelo y color: se repiten mucho. */
 const artCache = new Map<string, { png: Uint8Array; ratio: number }>()
 
@@ -119,9 +154,18 @@ export async function renderQuotePng(input: QuoteRenderInput, logoPng?: Uint8Arr
     const env: DrawEnv = {
       fonts: { sans: 'Inter', mono: 'JBMono' },
       tracking: false,
-      art: (spec) => {
-        const a = artPng(ck, spec)
-        return Promise.resolve({ img: canvas.decodeImage(a.png), ratio: a.ratio })
+      art: async ({ model, category, color, name, view, size }) => {
+        const photo = photoOf(model, name, { cover: true })
+        const bytes = photo ? await photoBytes(photoPath(photo, view, size)) : null
+        if (photo && bytes) {
+          try {
+            return { img: canvas.decodeImage(bytes), ratio: photoRatio(photo, view) }
+          } catch {
+            // Un archivo que Skia no puede leer no frena el presupuesto.
+          }
+        }
+        const a = artPng(ck, { model, category, color })
+        return { img: canvas.decodeImage(a.png), ratio: a.ratio }
       },
     }
     const p = await prepareQuote({ ...input, org: { ...input.org, logo, logoRatio } }, env)

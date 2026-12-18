@@ -14,7 +14,7 @@ import { useSuppliers } from '@/lib/data/business'
 import { qk } from '@/lib/data/core'
 import { saveOrder, useInvalidate } from '@/lib/data/suppliers'
 import type { SupplierBalance } from '@/lib/db/types'
-import { swatch } from '@/lib/domain/colors'
+import { readDevice, toneOf } from '@/lib/domain/photos'
 import { haptic } from '@/lib/haptics'
 import { errorMessage } from '@/lib/supabase/client'
 import { formatPhone, num, plural, usd, waLink } from '@/lib/utils'
@@ -24,6 +24,7 @@ import { Chips, Stepper } from '@/components/ui/controls'
 import { Input, Textarea } from '@/components/ui/field'
 import { Empty } from '@/components/ui/list'
 import { Confirm, Sheet } from '@/components/ui/sheet'
+import { DeviceTile } from '@/components/equipos/device-photo'
 import { abrirAfuera, Aviso, capitalizar, copiar, Grupo, Punto, tinta } from './comun'
 
 // ── La cápsula ───────────────────────────────────────────────────────────────
@@ -103,11 +104,12 @@ const LineaPedido = memo(function LineaPedido({
 }) {
   const [noting, setNoting] = useState(false)
   const cart = useCart.getState()
-  // Cada color con su muestra: se elige de un vistazo.
+  const model = readDevice(line.title)?.model ?? line.title
+  // Cada color con su muestra (la de ese modelo): se elige de un vistazo.
   const colors = useMemo(
     () =>
       line.colors.map((c) => {
-        const tone = swatch(c)
+        const tone = toneOf(model, c)
         return {
           value: c,
           label: capitalizar(c),
@@ -120,13 +122,14 @@ const LineaPedido = memo(function LineaPedido({
           ) : undefined,
         }
       }),
-    [line.colors],
+    [line.colors, model],
   )
   const was = line.priceWas
   return (
     <li className="px-4 py-3">
       <div className="flex items-start gap-3">
-        <div className="min-w-0 flex-1">
+        <DeviceTile model={model} color={line.color} colors={line.color ? undefined : line.colors} size={44} />
+        <div className="min-w-0 flex-1 self-center">
           <p className="text-[16px] leading-[21px] font-medium lg:text-[14px] lg:leading-5">{line.title}</p>
           {/* Con una sola unidad el precio ya está a la derecha: acá sólo va lo que suma. */}
           {(line.qty > 1 || was !== undefined) && (
@@ -140,7 +143,7 @@ const LineaPedido = memo(function LineaPedido({
             </p>
           )}
         </div>
-        <p className="nums shrink-0 font-rounded text-[17px] leading-[22px] font-semibold lg:text-[15px] lg:leading-5">
+        <p className="nums shrink-0 self-center font-rounded text-[17px] leading-[22px] font-semibold lg:text-[15px] lg:leading-5">
           {usd(line.qty * line.unitPriceUsd)}
         </p>
       </div>

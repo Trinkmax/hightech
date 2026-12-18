@@ -20,6 +20,7 @@ import { useSales, useSuppliers } from '@/lib/data/business'
 import { forgetContact, useChatActions } from '@/lib/data/chats'
 import { qk, useTags } from '@/lib/data/core'
 import type { Conversation } from '@/lib/db/types'
+import type { DeviceCategory } from '@/lib/domain/devices'
 import { errorMessage, supabase } from '@/lib/supabase/client'
 import { cn, dateTime, formatPhone, usd, waLink } from '@/lib/utils'
 import { Avatar } from '@/components/ui/bits'
@@ -27,6 +28,7 @@ import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/field'
 import { Confirm } from '@/components/ui/sheet'
 import { StatusPill } from '@/components/agenda/piezas'
+import { DeviceTile, TitleTile } from '@/components/equipos/device-photo'
 import { TasacionResumen } from '@/components/herramientas/tasacion'
 import { nameOf } from './piezas'
 import { SeguimientoPanel } from './seguimiento'
@@ -207,7 +209,7 @@ export function Ficha({ conversation, onSell, onGone, className }: { conversatio
             <ul className="overflow-hidden rounded-[16px] bg-wa-field">
               {purchases.slice(0, 5).map((s) => (
                 <li key={s.id} className="flex items-center gap-3 border-b border-wa-divider px-3.5 py-2.5 last:border-b-0">
-                  <Receipt size={20} className="shrink-0 text-wa-text-2" />
+                  {s.items[0] ? <TitleTile title={s.items[0].title} size={36} /> : <Receipt size={20} className="shrink-0 text-wa-text-2" />}
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[14.5px] font-medium lg:text-[13px]">{s.items[0]?.title ?? `Venta #${s.number}`}{s.items.length > 1 ? ` +${s.items.length - 1}` : ''}</span>
                     <span className="block text-[12.5px] text-wa-text-2">{dateTime(s.occurred_at)}</span>
@@ -263,7 +265,12 @@ export function Ficha({ conversation, onSell, onGone, className }: { conversatio
                   onClick={() => openTool({ kind: 'presupuesto', ...target, draft: { items: q.items, tradeIn: q.trade_in, discountUsd: q.discount_usd, mode: q.options?.mode === 'options' ? 'options' : 'total' } })}
                   className="flex w-full items-center gap-3 border-b border-wa-divider px-3.5 py-2.5 text-left last:border-b-0 hoverable:hover:bg-fill-4"
                 >
-                  <Receipt size={20} className="shrink-0 text-wa-text-2" />
+                  {q.items[0] ? (
+                    <DeviceTile
+                      model={q.items[0].model ?? q.items[0].title} color={q.items[0].color} category={q.items[0].category as DeviceCategory} size={36}
+                      colors={q.items.filter((i) => i.model === q.items[0].model && i.color).map((i) => i.color as string)}
+                    />
+                  ) : <Receipt size={20} className="shrink-0 text-wa-text-2" />}
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[14.5px] font-medium lg:text-[13px]">
                       #{q.number} · {q.options?.mode === 'options' ? `${q.items.length} opciones · ${q.items[0]?.model ?? q.items[0]?.title ?? ''}` : `${q.items[0]?.title ?? 'Presupuesto'}${q.items.length > 1 ? ` +${q.items.length - 1}` : ''}`}

@@ -9,6 +9,7 @@ import { Wordmark } from '@/components/ui/bits'
 import { Button } from '@/components/ui/button'
 import { Segmented } from '@/components/ui/controls'
 import { Field, Input } from '@/components/ui/field'
+import { DevicePhoto } from '@/components/equipos/device-photo'
 
 type Mode = 'entrar' | 'crear'
 
@@ -18,6 +19,32 @@ function authError(message: string): string {
   if (/rate limit|too many/i.test(message)) return 'Muchos intentos seguidos. Esperá un momento.'
   if (/fetch|network/i.test(message)) return 'Sin conexión. Revisá internet y probá de nuevo.'
   return 'No pudimos iniciar sesión. Probá de nuevo.'
+}
+
+/** La vidriera del local, asomando abajo: de esto se trata. */
+const ESTANTE = [
+  ['iPhone 17', 'Verde salvia'], ['iPhone 16 Pro', 'Titanio desierto'], ['iPhone Air', 'Azul cielo'], ['iPhone 17 Pro', 'Naranja cósmico'],
+  ['iPhone 17', 'Lavanda'], ['iPhone 18 Pro', 'Burdeos'], ['iPhone 15 Pro', 'Titanio natural'],
+] as const
+
+function Estante() {
+  const mid = (ESTANTE.length - 1) / 2
+  return (
+    <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 flex h-[104px] justify-center overflow-hidden [mask-image:linear-gradient(90deg,transparent,#000_12%,#000_88%,transparent)] lg:h-[190px]">
+      {ESTANTE.map(([model, color], i) => {
+        const away = Math.abs(i - mid)
+        return (
+          <span
+            key={model + color}
+            className="-ml-5 shrink-0 animate-rise first:ml-0 lg:-ml-9"
+            style={{ zIndex: 10 - away, marginTop: away * 9, animationDelay: `${120 + away * 60}ms` }}
+          >
+            <DevicePhoto model={model} color={color} view="back" h={380} eager label="" className="h-[210px] w-auto max-w-none rounded-[16%/8%] shadow-[0_18px_40px_-12px_rgba(0,0,0,0.5)] lg:h-[380px]" />
+          </span>
+        )
+      })}
+    </div>
+  )
 }
 
 export default function LoginPage() {
@@ -63,9 +90,10 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="relative grid min-h-dvh place-items-center overflow-hidden bg-canvas px-5 py-10">
+    <main className="relative grid min-h-dvh place-items-center overflow-hidden bg-canvas px-5 pt-10 pb-[132px] lg:pb-[210px]">
       <div className="aurora" />
-      <div className="relative w-full max-w-[400px] stagger">
+      <Estante />
+      <div className="relative z-20 w-full max-w-[400px] stagger">
         <div className="mb-7 flex flex-col items-center text-center">
           <Wordmark className="h-11" />
           <p className="mt-4 max-w-[30ch] text-[15px] leading-5 text-ink-2">

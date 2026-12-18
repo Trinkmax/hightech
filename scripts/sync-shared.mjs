@@ -27,6 +27,9 @@ const SHARED = [
   'src/lib/domain/art-paint.ts',
   'src/lib/domain/devices.ts',
   'src/lib/domain/colors.ts',
+  // Las fotos de los equipos: qué foto le toca a cada modelo y color.
+  'src/lib/domain/photos.ts',
+  'src/lib/domain/photos-data.ts',
 ]
 
 for (const file of SHARED) {

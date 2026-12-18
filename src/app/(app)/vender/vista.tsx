@@ -7,22 +7,26 @@
 
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { ArrowRight, CheckCircle, Package, Plus, ShoppingBagOpen } from '@phosphor-icons/react'
+import { ArrowRight, CheckCircle, Package, Plus } from '@phosphor-icons/react'
 import { useOrg } from '@/lib/app/providers'
-import { useCatalog, useContacts, useStock, useSuppliers } from '@/lib/data/business'
+import { showModels, useView, type ShowUnit } from '@/lib/app/vitrina'
+import { TICKET, volarAlTicket } from '@/lib/app/volar'
+import { useCatalog, useContacts, useOffers, useStock, useSuppliers } from '@/lib/data/business'
 import { useAccounts, useFxRate } from '@/lib/data/core'
 import type { StockItem } from '@/lib/db/types'
 import type { CatalogEntry } from '@/lib/domain/catalog'
-import { swatch } from '@/lib/domain/colors'
+import type { DeviceCategory } from '@/lib/domain/devices'
 import { usdToArs } from '@/lib/domain/pricing'
 import { haptic } from '@/lib/haptics'
 import { computeTotals, usePos, type Line } from '@/lib/pos/store'
-import { cn, matches, num } from '@/lib/utils'
+import { cn, fold, matches, num } from '@/lib/utils'
 import { AnimatedNumber } from '@/components/ui/bits'
 import { Chips, Pill } from '@/components/ui/controls'
 import { SearchField } from '@/components/ui/field'
 import { Empty, SkeletonRows } from '@/components/ui/list'
 import { Sheet, useIsDesktop } from '@/components/ui/sheet'
+import { DeviceTile } from '@/components/equipos/device-photo'
+import { ModelSheet, ViewToggle, VitrinaGrid, VitrinaSkeleton } from '@/components/equipos/vitrina'
 import { Screen } from '@/components/shell/screen'
 import { SaleSuccess, Ticket, type SaleDone } from '@/components/vender/ticket'
 
@@ -31,7 +35,8 @@ type Filter = 'todo' | 'iphone' | 'usados' | 'otros' | 'accesorios' | 'pedido'
 function lineFromStock(s: StockItem): Line {
   return {
     key: `s:${s.id}`, stockId: s.id, offerId: null, supplierId: s.supplier_id, costUsd: s.cost_usd,
-    kind: s.kind === 'accessory' ? 'accessory' : 'device', title: s.title, imei: s.imei, category: s.category, condition: s.condition,
+    kind: s.kind === 'accessory' ? 'accessory' : 'device', title: s.title, model: s.model, storage: s.storage, color: s.color, imei: s.imei,
+    category: s.category, condition: s.condition,
     qty: 1, maxQty: s.kind === 'accessory' ? s.qty : 1, unitPrice: s.price_usd, listPrice: s.price_usd,
   }
 }
@@ -39,24 +44,26 @@ function lineFromStock(s: StockItem): Line {
 function lineFromOffer(e: CatalogEntry): Line {
   return {
     key: `o:${e.key}`, stockId: null, offerId: e.offerId, supplierId: e.offerSupplierId, costUsd: e.offerCostUsd ?? 0, kind: 'pedido',
-    title: e.label, imei: null, category: e.category, condition: e.condition, qty: 1, maxQty: 9,
+    title: e.label, model: e.model, storage: e.storage, color: e.offerColors.length === 1 ? e.offerColors[0] : null, imei: null,
+    category: e.category, condition: e.condition, qty: 1, maxQty: 9,
     unitPrice: e.offerPriceUsd ?? e.priceUsd, listPrice: e.offerPriceUsd ?? e.priceUsd,
   }
 }
 
-const Swatch = ({ color }: { color: string | null | undefined }) => {
-  const c = swatch(color)
-  return (
-    <span
-      aria-hidden
-      className="size-[18px] shrink-0 rounded-full shadow-[inset_0_0_0_1px_rgba(128,128,128,0.35)]"
-      style={{ background: c ?? 'repeating-conic-gradient(var(--fill) 0 25%, transparent 0 50%) 50%/8px 8px' }}
-    />
-  )
+/** Lo que se elige en la vitrina: una unidad del local, o un color y una capacidad que se piden. */
+function lineFromUnit(u: ShowUnit): Line | null {
+  if (u.stock) return lineFromStock(u.stock)
+  const o = u.offer
+  if (!o) return null
+  return {
+    key: u.key, stockId: null, offerId: o.id, supplierId: o.supplier_id, costUsd: o.price_usd ?? 0, kind: 'pedido',
+    title: [o.variant_label, u.color].filter(Boolean).join(' '), model: o.model, storage: o.storage, color: u.color, imei: null,
+    category: o.category, condition: o.condition, qty: 1, maxQty: 9, unitPrice: u.priceUsd, listPrice: u.priceUsd,
+  }
 }
 
 const PickRow = memo(function PickRow({
-  title, meta, price, fx, inCart, qty, color, onPick, badge,
+  title, meta, price, fx, inCart, qty, model, color, colors, category, onPick, badge,
 }: {
   title: string
   meta: React.ReactNode
@@ -64,22 +71,26 @@ const PickRow = memo(function PickRow({
   fx: number
   inCart: boolean
   qty?: number
+  model: string | null
   color?: string | null
-  onPick: () => void
+  colors?: string[]
+  category: string
+  /** El elemento que se tocó: de ahí sale volando el equipo. */
+  onPick: (from: Element) => void
   badge?: React.ReactNode
 }) {
   return (
     <button
       type="button"
-      onClick={onPick}
+      onClick={(e) => onPick(e.currentTarget.firstElementChild ?? e.currentTarget)}
       aria-pressed={inCart}
       className={cn(
-        'flex min-h-[60px] w-full items-center gap-3 px-4 py-2 text-left transition-colors duration-150 active:bg-fill-4 hoverable:hover:bg-fill-4',
+        'flex min-h-[64px] w-full items-center gap-3 px-4 py-2 text-left transition-colors duration-150 active:bg-fill-4 hoverable:hover:bg-fill-4',
         inCart && 'bg-[color-mix(in_srgb,var(--tint)_9%,transparent)]',
       )}
-      style={{ '--row-inset': '46px' } as React.CSSProperties}
+      style={{ '--row-inset': '74px' } as React.CSSProperties}
     >
-      <Swatch color={color} />
+      <DeviceTile model={model ?? title} color={color} colors={colors} category={category as DeviceCategory} size={46} />
       <span className="min-w-0 flex-1">
         {/* En el celular el nombre va entero (dos renglones si hace falta): «Pro» y «Pro Max» no se pueden confundir. */}
         <span className="flex items-center gap-2">
@@ -107,6 +118,8 @@ export default function VenderPage() {
   const { isAdmin } = useOrg()
   const stock = useStock()
   const { catalog } = useCatalog()
+  const { data: offers } = useOffers()
+  const { org } = useOrg()
   const { data: suppliers = [] } = useSuppliers()
   const { data: contacts = [] } = useContacts()
   const { data: accounts = [] } = useAccounts()
@@ -114,6 +127,8 @@ export default function VenderPage() {
   const pos = usePos()
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<Filter>('todo')
+  const [view, setView] = useView('vender', 'lista')
+  const [model, setModel] = useState<{ key: string; n: number; open: boolean }>({ key: '', n: 0, open: false })
   const [sheet, setSheet] = useState(false)
   const [done, setDone] = useState<SaleDone | null>(null)
   const totals = useMemo(() => computeTotals(pos, fxToday, accounts), [pos, fxToday, accounts])
@@ -163,16 +178,42 @@ export default function VenderPage() {
         if (filter === 'otros') return e.category !== 'iphone' && e.category !== 'accessory'
         return false
       })
-    return { devices: filter === 'pedido' ? [] : dev, accessories: acc, onDemand: dem.slice(0, query ? 60 : 40) }
+    return { devices: filter === 'pedido' ? [] : dev, accessories: acc, onDemand: dem }
   }, [stock.data, catalog, query, filter, supplierName])
 
-  const add = (l: Line) => {
+  const add = (l: Line, from?: Element | null) => {
     if (l.kind === 'device' && inCart.has(l.key)) pos.removeLine(l.key)
-    else pos.addLine(l)
+    else {
+      pos.addLine(l)
+      volarAlTicket(from)
+    }
     haptic('soft')
     setDone(null)
   }
 
+  // La vitrina: los mismos equipos (con el buscador y los filtros), por modelo y color.
+  // «A pedido» se arma con las ofertas de hoy, que dicen qué colores tiene cada proveedor.
+  const pricing = org.settings.pricing
+  const shelf = useMemo(() => {
+    if (view !== 'vitrina') return []
+    const wanted = new Set(onDemand.map((e) => e.key))
+    return showModels(devices, (offers ?? []).filter((o) => wanted.has(`${o.variant_key}|${o.condition}`)), pricing ?? {})
+  }, [view, devices, onDemand, offers, pricing])
+  const opened = useMemo(() => {
+    const m = shelf.find((x) => x.key === model.key)
+    if (!m) return null
+    const same = (name: string | null, title: string, category: string) => `${category}|${fold(name?.trim() || title)}` === m.key
+    // Abierto muestra todo lo de ese modelo, aunque el filtro esté en «Usados» o se haya buscado un color.
+    return showModels(
+      (stock.data ?? []).filter((s) => s.status !== 'service' && same(s.model, s.title, s.category)),
+      (offers ?? []).filter((o) => same(o.model, o.variant_label, o.category)), pricing ?? {},
+    )[0] ?? m
+  }, [shelf, model.key, stock.data, offers, pricing])
+  const here = shelf.filter((m) => m.local > 0)
+  const ordered = shelf.filter((m) => m.local === 0 && m.category !== 'accessory')
+  const openModel = (m: { key: string }) => setModel((s) => ({ key: m.key, n: s.n + 1, open: true }))
+
+  const last = pos.lines.at(-1)
   const empty = devices.length === 0 && accessories.length === 0 && onDemand.length === 0
   const ticket = done ? (
     <SaleSuccess done={done} onNew={() => { setDone(null); setSheet(false) }} />
@@ -187,8 +228,11 @@ export default function VenderPage() {
         flush
         className="lg:pr-[440px]"
         toolbar={
-          <div className="space-y-3 lg:pr-[432px]">
-            <SearchField value={query} onChange={setQuery} placeholder="Modelo, color o últimos números del IMEI" />
+          <div className="space-y-3 lg:pr-[440px]">
+            <div className="flex items-center gap-2">
+              <SearchField value={query} onChange={setQuery} placeholder={desktop ? 'Modelo, color o últimos números del IMEI' : 'Modelo, color o IMEI'} className="min-w-0 flex-1" />
+              <ViewToggle value={view} onChange={setView} />
+            </div>
             <Chips
               value={filter}
               onChange={setFilter}
@@ -206,12 +250,19 @@ export default function VenderPage() {
       >
         <div className="space-y-5 pb-24 lg:px-8 lg:pb-4">
           {stock.isPending ? (
-            <div className="card mx-4 overflow-hidden lg:mx-0"><SkeletonRows rows={7} avatar={false} /></div>
+            view === 'vitrina' ? <div className="px-4 lg:px-0"><VitrinaSkeleton n={6} /></div>
+              : <div className="card mx-4 overflow-hidden lg:mx-0"><SkeletonRows rows={7} avatar={false} /></div>
           ) : empty ? (
             <Empty icon={<Package size={30} />} title={query ? 'Nada con ese nombre' : 'No hay nada para vender'} text={query ? 'Probá con otra palabra o mirá «A pedido».' : 'Cargá equipos en Stock o una lista de proveedor para vender a pedido.'} />
           ) : (
             <>
-              {devices.length > 0 && (
+              {view === 'vitrina' && here.length > 0 && (
+                <section>
+                  <h2 className="mb-2 px-4 text-[13px] font-medium text-ink-2 lg:px-1">En el local · {devices.length}</h2>
+                  <VitrinaGrid models={here} onOpen={openModel} className="px-4 lg:px-0" />
+                </section>
+              )}
+              {view === 'lista' && devices.length > 0 && (
                 <section>
                   <h2 className="mb-2 px-4 text-[13px] font-medium text-ink-2 lg:px-1">En el local · {devices.length}</h2>
                   <div className="card rows mx-4 overflow-hidden lg:mx-0">
@@ -219,11 +270,13 @@ export default function VenderPage() {
                       <PickRow
                         key={s.id}
                         title={s.title}
+                        model={s.model}
                         color={s.color}
+                        category={s.category}
                         price={s.price_usd}
                         fx={fx}
                         inCart={inCart.has(`s:${s.id}`)}
-                        onPick={() => add(lineFromStock(s))}
+                        onPick={(from) => add(lineFromStock(s), from)}
                         badge={s.status === 'reserved' ? <Pill color="orange">Reservado</Pill> : s.condition !== 'new' ? <Pill color="yellow">Usado{s.battery_health ? ` ${s.battery_health}%` : ''}</Pill> : null}
                         meta={
                           <>
@@ -242,26 +295,36 @@ export default function VenderPage() {
                   <h2 className="mb-2 px-4 text-[13px] font-medium text-ink-2 lg:px-1">Accesorios</h2>
                   <div className="card rows mx-4 overflow-hidden lg:mx-0">
                     {accessories.map((s) => (
-                      <PickRow key={s.id} title={s.title} price={s.price_usd} fx={fx} inCart={inCart.has(`s:${s.id}`)} qty={inCart.get(`s:${s.id}`)} onPick={() => add(lineFromStock(s))} meta={<span>{s.qty} en stock</span>} />
+                      <PickRow key={s.id} title={s.title} model={s.model} color={s.color} category={s.category} price={s.price_usd} fx={fx} inCart={inCart.has(`s:${s.id}`)} qty={inCart.get(`s:${s.id}`)} onPick={(from) => add(lineFromStock(s), from)} meta={<span>{s.qty} en stock</span>} />
                     ))}
                   </div>
                 </section>
               )}
-              {onDemand.length > 0 && (
+              {view === 'vitrina' && ordered.length > 0 && (
+                <section>
+                  <h2 className="mb-1 px-4 text-[13px] font-medium text-ink-2 lg:px-1">A pedido · de las listas de hoy</h2>
+                  <p className="mb-2 px-4 text-[12.5px] leading-4 text-ink-3 lg:px-1">No está en el local: se lo pedís al proveedor y queda anotado en su cuenta corriente.</p>
+                  <VitrinaGrid models={ordered} onOpen={openModel} className="px-4 lg:px-0" />
+                </section>
+              )}
+              {view === 'lista' && onDemand.length > 0 && (
                 <section>
                   <h2 className="mb-1 px-4 text-[13px] font-medium text-ink-2 lg:px-1">A pedido · de las listas de hoy</h2>
                   <p className="mb-2 px-4 text-[12.5px] leading-4 text-ink-3 lg:px-1">No está en el local: se lo pedís al proveedor y queda anotado en su cuenta corriente.</p>
                   <div className="card rows mx-4 overflow-hidden lg:mx-0">
-                    {onDemand.map((e) => (
+                    {onDemand.slice(0, query ? 60 : 40).map((e) => (
                       <PickRow
                         key={e.key}
                         title={e.label}
+                        model={e.model}
                         color={e.offerColors[0]}
+                        colors={e.offerColors}
+                        category={e.category}
                         price={e.offerPriceUsd ?? e.priceUsd}
                         fx={fx}
                         inCart={inCart.has(`o:${e.key}`)}
                         qty={inCart.get(`o:${e.key}`)}
-                        onPick={() => add(lineFromOffer(e))}
+                        onPick={(from) => add(lineFromOffer(e), from)}
                         badge={e.condition !== 'new' ? <Pill color="yellow">Usado{e.battery ? ` ${e.battery}%` : ''}</Pill> : null}
                         meta={
                           <>
@@ -280,9 +343,31 @@ export default function VenderPage() {
         </div>
       </Screen>
 
+      <ModelSheet
+        key={model.n}
+        model={opened}
+        open={model.open}
+        onOpenChange={(o) => setModel((s) => ({ ...s, open: o }))}
+        fx={fx}
+        adds
+        isPicked={(u) => inCart.has(u.key)}
+        onUnit={(u, from) => {
+          const l = lineFromUnit(u)
+          if (l) add(l, from)
+        }}
+        pedidoNote="se lo pedís al proveedor"
+        meta={(u) => (
+          <>
+            {u.stock?.imei && <span className="shrink-0 font-mono">••• {u.stock.imei.slice(-5)}</span>}
+            <span className="truncate">{supplierName.get((u.stock?.supplier_id ?? u.offer?.supplier_id) ?? '') ?? (u.stock ? 'Propio' : 'Proveedor')}</span>
+            {isAdmin && <span className="nums shrink-0 text-sys-green">+{num(u.priceUsd - (u.stock?.cost_usd ?? u.offer?.price_usd ?? u.priceUsd))}</span>}
+          </>
+        )}
+      />
+
       {/* Compu: el ticket, fijo a la derecha. */}
       {desktop && (
-        <aside className="card fixed top-3 right-3 bottom-3 z-20 flex w-[412px] flex-col overflow-hidden shadow-[0_20px_60px_-24px_rgba(0,0,0,0.5)]">
+        <aside {...TICKET} className="card fixed top-3 right-3 bottom-3 z-20 flex w-[412px] flex-col overflow-hidden shadow-[0_20px_60px_-24px_rgba(0,0,0,0.5)]">
           <h2 className="t-title3 shrink-0 px-5 pt-5 pb-2">{done ? 'Listo' : 'Ticket'}</h2>
           <div className="min-h-0 flex-1">{ticket}</div>
         </aside>
@@ -292,7 +377,7 @@ export default function VenderPage() {
       {!desktop && (
         <>
           <AnimatePresence>
-            {pos.lines.length > 0 && !sheet && (
+            {last && !sheet && (
               <motion.button
                 type="button"
                 onClick={() => setSheet(true)}
@@ -300,10 +385,11 @@ export default function VenderPage() {
                 animate={{ y: 0, opacity: 1, scale: 1 }}
                 exit={{ y: 40, opacity: 0, scale: 0.96 }}
                 transition={{ type: 'spring', duration: 0.42, bounce: 0.24 }}
-                className="glass-tinted fixed inset-x-[18px] bottom-[calc(var(--tabbar-space)+2px)] z-30 mx-auto flex h-14 max-w-[430px] items-center gap-3 rounded-full pr-2 pl-4 text-left"
+                className="glass-tinted fixed inset-x-[18px] bottom-[calc(var(--tabbar-space)+2px)] z-30 mx-auto flex h-14 max-w-[430px] items-center gap-3 rounded-full px-2 text-left"
               >
-                <span className="relative grid size-9 shrink-0 place-items-center rounded-full bg-white/20">
-                  <ShoppingBagOpen size={20} weight="fill" />
+                {/* Donde aterriza el equipo que se tocó: queda a la vista lo último que se sumó. */}
+                <span {...TICKET} className="relative block size-10 shrink-0">
+                  <DeviceTile key={last.key} model={last.model ?? last.title} color={last.color} category={last.category as DeviceCategory} size={40} className="animate-fade !rounded-full" />
                   <span className="nums absolute -top-1 -right-1 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-white px-1 text-[11px] leading-none font-bold text-tint">{totals.units}</span>
                 </span>
                 <span className="min-w-0 flex-1">

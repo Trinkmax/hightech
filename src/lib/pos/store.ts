@@ -16,6 +16,9 @@ export interface Line {
   costUsd: number
   kind: 'device' | 'accessory' | 'pedido'
   title: string
+  model: string | null
+  storage: string | null
+  color: string | null
   imei: string | null
   category: string
   condition: Condition

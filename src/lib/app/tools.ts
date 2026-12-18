@@ -1,8 +1,9 @@
 'use client'
 
 // Las herramientas que se abren desde cualquier lado (el chat, la ficha, Vender,
-// la agenda): tasar un usado, armar un presupuesto y agendar un turno. Una sola
-// abierta a la vez; la hoja vive en el marco de la app (components/herramientas).
+// la agenda): tasar un usado, armar un presupuesto, mostrar los colores de un
+// modelo y agendar un turno. Una sola abierta a la vez; la hoja vive en el marco
+// de la app (components/herramientas).
 
 import { create } from 'zustand'
 import type { QuoteDraft } from '@/lib/domain/presupuesto'
@@ -26,6 +27,7 @@ export type Tool =
     /** Los últimos mensajes del cliente: con eso se arman las opciones solas. */
     texts?: string[] | null
   })
+  | (ToolTarget & { kind: 'colores'; /** «iPhone 16 Pro» */ model?: string | null; storage?: string | null })
   | (ToolTarget & { kind: 'turno'; service?: string | null; product?: string | null; at?: number | null })
 
 interface ToolsState {

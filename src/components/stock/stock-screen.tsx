@@ -1,9 +1,11 @@
 'use client'
 
 // Stock: lo que hay en el local. Arriba el resumen (cuánto hay, cuánto vale y
-// de quién es), después el buscador con los filtros y la lista por modelo.
+// de quién es), después el buscador con los filtros y los equipos: en vitrina
+// (por modelo, con sus colores) o en lista (cada unidad con su costo y su margen).
 
 import { useCallback, useDeferredValue, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useRouter } from 'next/navigation'
 import { DeviceMobile, MagnifyingGlass, Plus, WarningCircle } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import { Screen } from '@/components/shell/screen'
@@ -11,13 +13,20 @@ import { Button, GlassButton } from '@/components/ui/button'
 import { Chips } from '@/components/ui/controls'
 import { SearchField } from '@/components/ui/field'
 import { Empty, SkeletonRows } from '@/components/ui/list'
+import { ModelSheet, ViewToggle, VitrinaGrid, VitrinaSkeleton } from '@/components/equipos/vitrina'
 import { useNow } from '@/lib/app/now'
-import { useStock, useSuppliers } from '@/lib/data/business'
+import { useCart, useCartLines } from '@/lib/app/order-cart'
+import { useOrg } from '@/lib/app/providers'
+import { showModels, useView, type ShowModel, type ShowUnit } from '@/lib/app/vitrina'
+import { useOffers, useStock, useSuppliers } from '@/lib/data/business'
+import { useFxRate } from '@/lib/data/core'
 import { useStockActions } from '@/lib/data/stock-finance'
 import { haptic } from '@/lib/haptics'
 import { errorMessage } from '@/lib/supabase/client'
+import { fold, timeAgo, usd } from '@/lib/utils'
 import type { DeviceDraft } from './add-stock-forms'
 import { AddStockSheet, type AddResult } from './add-stock-sheet'
+import { Age, ImeiTail, SupplierTag } from './parts'
 import { useSheet } from './shared'
 import { StockDetailSheet } from './stock-detail-sheet'
 import { buildSearch, countByFilter, groupStock, matchesFilter, summarize, type StockFilter } from './stock-lib'
@@ -55,8 +64,15 @@ function ListSkeleton() {
 }
 
 export function StockScreen() {
+  const router = useRouter()
+  const { org, orgId } = useOrg()
   const stock = useStock()
   const { data: supplierRows } = useSuppliers()
+  const { data: offers } = useOffers()
+  const fx = useFxRate()
+  const cart = useCartLines(orgId)
+  const [view, setView] = useView('stock', 'vitrina')
+  const open = useSheet<string>()
   const actions = useStockActions()
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<StockFilter>('all')
@@ -71,13 +87,15 @@ export function StockScreen() {
   // hoja abierta ni con el aviso de «otro color» apuntando a algo que ya no se ve.
   const closeDetail = detail.close
   const closeAdd = add.close
+  const closeModel = open.close
   useLayoutEffect(
     () => () => {
       closeDetail()
       closeAdd()
+      closeModel()
       if (again.current !== undefined) toast.dismiss(again.current)
     },
-    [closeDetail, closeAdd],
+    [closeDetail, closeAdd, closeModel],
   )
 
   const items = stock.data
@@ -89,6 +107,57 @@ export function StockScreen() {
     const found = buildSearch(search, (id) => (id ? suppliers.get(id)?.name ?? '' : ''))
     return groupStock(items.filter((s) => matchesFilter(s, filter) && (!found || found(s))))
   }, [items, filter, search, suppliers])
+
+  // Buscar por IMEI es buscar una unidad: ahí siempre va la lista (con el número resaltado).
+  const asList = view === 'lista' || filter === 'accessory' || /^\d{4,}$/.test(search.trim())
+  const shelf = useMemo(() => (asList ? [] : showModels(groups.flatMap((g) => g.items), [])), [asList, groups])
+  const accessories = useMemo(() => groups.filter((g) => g.accessory), [groups])
+  // El modelo abierto se arma con todo su stock (sin el filtro) y lo que ofrecen hoy los proveedores.
+  const pricing = org.settings.pricing
+  const openKey = open.data
+  const opened = useMemo<ShowModel | null>(() => {
+    if (!openKey || !items) return null
+    const same = (model: string | null, title: string, category: string) => `${category}|${fold(model?.trim() || title)}` === openKey
+    return showModels(
+      items.filter((s) => s.kind === 'device' && same(s.model, s.title, s.category)),
+      (offers ?? []).filter((o) => same(o.model, o.variant_label, o.category)),
+      pricing ?? {},
+    )[0] ?? null
+  }, [openKey, items, offers, pricing])
+
+  const inOrder = (u: ShowUnit) => !!u.offer && cart.some((l) => l.offerId === u.offer!.id && (!l.color || fold(l.color) === fold(u.color ?? '')))
+  const onUnit = (u: ShowUnit) => {
+    if (u.stock) {
+      haptic('soft')
+      return detail.show(u.stock.id)
+    }
+    if (!u.offer || u.offer.price_usd === null) return
+    const o = u.offer
+    useCart.getState().add(orgId, o, u.offer.price_usd)
+    // Del mismo precio pueden venir varios colores: queda anotado el que se tocó.
+    const line = useCart.getState().byOrg[orgId]?.findLast((l) => l.offerId === o.id)
+    if (line && !line.color && u.color) useCart.getState().setColor(orgId, line.id, u.color)
+    haptic('tick')
+    toast.success(`Sumado al pedido a ${suppliers.get(o.supplier_id)?.name ?? 'tu proveedor'}`, {
+      description: `${o.variant_label}${u.color ? ` ${u.color}` : ''} · ${usd(o.price_usd)}`,
+      action: { label: 'Ver pedido', onClick: () => router.push('/proveedores') },
+      actionButtonStyle: TOAST_ACTION,
+    })
+  }
+  const meta = (u: ShowUnit) =>
+    u.stock ? (
+      <>
+        <ImeiTail imei={u.stock.imei} />
+        <SupplierTag supplier={suppliers.get(u.stock.supplier_id ?? '')} />
+        <Age since={u.stock.received_at} now={now} />
+      </>
+    ) : u.offer ? (
+      <>
+        <SupplierTag supplier={suppliers.get(u.offer.supplier_id)} />
+        <span className="nums shrink-0">costo {usd(u.offer.price_usd)}</span>
+        <span className="truncate">{timeAgo(u.offer.received_at, now)}</span>
+      </>
+    ) : null
 
   const onQty = useCallback(
     (id: string, qty: number) => {
@@ -127,7 +196,10 @@ export function StockScreen() {
           <div className="space-y-3">
             <StockSummaryStrip summary={summary} filter={filter} onFilter={setFilter} />
             <div className="space-y-3 lg:flex lg:items-center lg:gap-4 lg:space-y-0">
-              <SearchField value={query} onChange={setQuery} placeholder="Modelo, color o IMEI" className="lg:w-[300px] lg:shrink-0" />
+              <div className="flex items-center gap-2 lg:contents">
+                <SearchField value={query} onChange={setQuery} placeholder="Modelo, color o IMEI" className="min-w-0 flex-1 lg:w-[300px] lg:flex-none" />
+                <ViewToggle value={view} onChange={setView} className="lg:order-last" />
+              </div>
               <Chips
                 className="lg:min-w-0 lg:flex-1"
                 value={filter}
@@ -141,7 +213,7 @@ export function StockScreen() {
       }
     >
       {stock.isPending ? (
-        <ListSkeleton />
+        view === 'vitrina' ? <VitrinaSkeleton /> : <ListSkeleton />
       ) : !items ? (
         <Empty
           icon={<WarningCircle size={30} />}
@@ -185,10 +257,26 @@ export function StockScreen() {
             </Button>
           }
         />
-      ) : (
+      ) : asList ? (
         <StockList groups={groups} suppliers={suppliers} query={search} now={now} onOpen={detail.show} onQty={onQty} />
+      ) : (
+        <div className="space-y-6">
+          <VitrinaGrid models={shelf} onOpen={(m) => open.show(m.key)} />
+          {accessories.length > 0 && <StockList groups={accessories} suppliers={suppliers} query={search} now={now} onOpen={detail.show} onQty={onQty} />}
+        </div>
       )}
 
+      <ModelSheet
+        key={`modelo-${open.key}`}
+        model={opened}
+        open={open.open}
+        onOpenChange={open.onOpenChange}
+        fx={fx}
+        meta={meta}
+        onUnit={onUnit}
+        isPicked={inOrder}
+        pedidoNote="tocá para sumarlo al pedido"
+      />
       <StockDetailSheet id={detail.data} open={detail.open} onOpenChange={detail.onOpenChange} />
       <AddStockSheet key={add.key} open={add.open} onOpenChange={add.onOpenChange} seed={add.data} onSaved={onSaved} />
     </Screen>

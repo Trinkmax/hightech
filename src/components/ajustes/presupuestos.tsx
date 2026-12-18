@@ -12,7 +12,7 @@ import { useOrg } from '@/lib/app/providers'
 import { useFxRate, usePlans } from '@/lib/data/core'
 import { useOrgLogo, useQuoteActions } from '@/lib/data/presupuestos'
 import {
-  FORMATS, optionTotals, pickPlans, quoteLook, quoteTotals, TEMPLATES, type QuoteDraft, type QuoteFormat, type QuoteMode, type QuoteSettings, type QuoteTemplate,
+  ACCENT_DEVICE, FORMATS, optionTotals, pickPlans, quoteLook, quoteTotals, TEMPLATES, type QuoteDraft, type QuoteFormat, type QuoteMode, type QuoteSettings, type QuoteTemplate,
 } from '@/lib/domain/presupuesto'
 import { haptic } from '@/lib/haptics'
 import { fontsReady, loadImage, renderQuote, TEMPLATE_ACCENT } from '@/lib/presupuestos/render'
@@ -23,7 +23,7 @@ import { Segmented, Switch } from '@/components/ui/controls'
 import { Field, Input, Select } from '@/components/ui/field'
 import { Row } from '@/components/ui/list'
 import { Sheet } from '@/components/ui/sheet'
-import { ACCENTS } from '@/components/herramientas/presupuesto'
+import { AccentPicker, ACCENTS } from '@/components/herramientas/presupuesto'
 import { TexFace } from '@/components/tex/tex'
 import { useSettingsForm } from './forms'
 import { Fields, Group, Labeled, ReadOnlyNote, SaveButton, Wrap, type SectionProps } from './parts'
@@ -39,8 +39,8 @@ const SAMPLE: QuoteDraft = {
 const OPTIONS_SAMPLE: QuoteDraft = {
   mode: 'options',
   items: [
-    { key: 'a', title: 'iPhone 16 Pro 256GB', category: 'iphone', model: 'iPhone 16 Pro', color: 'Titanio desierto', condition: 'new', qty: 1, unitUsd: 1290 },
-    { key: 'b', title: 'iPhone 16 Pro 256GB', category: 'iphone', model: 'iPhone 16 Pro', color: 'Titanio negro', condition: 'used', battery: 91, qty: 1, unitUsd: 990, pick: true },
+    { key: 'a', title: 'iPhone 16 Pro 256GB', category: 'iphone', model: 'iPhone 16 Pro', color: 'Titanio desierto', condition: 'new', qty: 1, unitUsd: 1290, pick: true },
+    { key: 'b', title: 'iPhone 16 Pro 256GB', category: 'iphone', model: 'iPhone 16 Pro', color: 'Titanio negro', condition: 'used', battery: 91, qty: 1, unitUsd: 990 },
     { key: 'c', title: 'iPhone 16 Pro 512GB', category: 'iphone', model: 'iPhone 16 Pro', color: 'Titanio natural', condition: 'new', qty: 1, unitUsd: 1450 },
   ],
   tradeIn: null,
@@ -231,18 +231,19 @@ export function PresupuestosSheet({ open, onOpenChange }: SectionProps) {
             </div>
           </Labeled>
 
-          <Labeled label="Color de la marca">
-            <div className="flex flex-wrap items-center gap-2">
-              <button type="button" onClick={() => form.patch({ accent: null })} aria-pressed={d.accent === null} className={cn('pressable h-9 rounded-full px-3.5 text-[13.5px] font-semibold', d.accent === null ? 'bg-ink text-canvas' : 'bg-fill-3 text-ink-2')}>
-                El de cada plantilla
-              </button>
-              {ACCENTS.map((c) => (
-                <button key={c} type="button" aria-label={`Color ${c}`} aria-pressed={d.accent === c} onClick={() => form.patch({ accent: c })} className={cn('pressable size-9 rounded-full ring-offset-2 ring-offset-surface', d.accent === c ? 'ring-2 ring-tint' : 'ring-1 ring-line')} style={{ background: c }} />
-              ))}
-              <label className="pressable relative grid size-9 cursor-pointer place-items-center overflow-hidden rounded-full ring-1 ring-line" title="Otro color" style={{ background: 'conic-gradient(#ff375f, #ff9f0a, #ffd60a, #34c759, #0a84ff, #af52de, #ff375f)' }}>
-                <input type="color" value={d.accent ?? TEMPLATE_ACCENT[d.template]} onChange={(e) => form.patch({ accent: e.target.value })} className="absolute inset-0 cursor-pointer opacity-0" aria-label="Elegir otro color" />
+          <Labeled label="Color">
+            <AccentPicker value={d.accent} onChange={(accent) => form.patch({ accent })}>
+              <label
+                className={cn('pressable relative grid size-9 cursor-pointer place-items-center overflow-hidden rounded-full ring-offset-2 ring-offset-surface lg:size-8', d.accent?.startsWith('#') && !ACCENTS.includes(d.accent) ? 'ring-2 ring-tint' : 'ring-1 ring-line')}
+                title="Otro color"
+                style={{ background: d.accent?.startsWith('#') && !ACCENTS.includes(d.accent) ? d.accent : 'conic-gradient(#ff375f, #ff9f0a, #ffd60a, #34c759, #0a84ff, #af52de, #ff375f)' }}
+              >
+                <input type="color" value={d.accent?.startsWith('#') ? d.accent : TEMPLATE_ACCENT[d.template]} onChange={(e) => form.patch({ accent: e.target.value })} className="absolute inset-0 cursor-pointer opacity-0" aria-label="Elegir otro color" />
               </label>
-            </div>
+            </AccentPicker>
+            <p className="mt-2 px-1 text-[12.5px] leading-[17px] text-ink-2">
+              {d.accent === ACCENT_DEVICE ? 'Cada presupuesto toma el color del equipo que lleva: un 17 Pro naranja sale sobre naranja.' : d.accent === null ? 'Cada plantilla con su color.' : 'Siempre el mismo, el de tu marca.'}
+            </p>
           </Labeled>
 
           <Labeled label="Formato">

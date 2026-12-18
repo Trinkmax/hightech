@@ -6,7 +6,7 @@
 
 import { useMemo, useState } from 'react'
 import {
-  ArrowsLeftRight, CaretRight, CheckCircle, Copy, CreditCard, DeviceMobile, Percent, Plus, Receipt, Scales, Tag as TagIcon, Trash, User, WhatsappLogo, X,
+  ArrowsLeftRight, CaretRight, CheckCircle, Copy, CreditCard, Percent, Plus, Receipt, Scales, Tag as TagIcon, Trash, User, WhatsappLogo, X,
 } from '@phosphor-icons/react'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -15,6 +15,7 @@ import { openTool } from '@/lib/app/tools'
 import { useContacts } from '@/lib/data/business'
 import { qk, useAccounts, useFxRate, usePlans, usePromos } from '@/lib/data/core'
 import type { AccountBalance } from '@/lib/db/types'
+import type { DeviceCategory } from '@/lib/domain/devices'
 import { haptic } from '@/lib/haptics'
 import { computeTotals, payUsd, usePos, type Pay, type Totals } from '@/lib/pos/store'
 import { errorMessage, supabase } from '@/lib/supabase/client'
@@ -24,6 +25,7 @@ import { Button } from '@/components/ui/button'
 import { Segmented, Stepper } from '@/components/ui/controls'
 import { Field, Input, MoneyInput, SearchField, Select } from '@/components/ui/field'
 import { Sheet } from '@/components/ui/sheet'
+import { DeviceTile, PhoneFan } from '@/components/equipos/device-photo'
 
 const uid = () => crypto.randomUUID()
 const METHOD_OF: Record<AccountBalance['kind'], Pay['method']> = { cash: 'cash', bank: 'transfer', wallet: 'transfer', crypto: 'crypto' }
@@ -36,6 +38,8 @@ export interface SaleDone {
   receipt: string
   phone: string
   customer: string
+  /** Los equipos que se llevó, para mostrarlos en la pantalla de «venta hecha». */
+  devices: { key: string; model: string; color: string | null; category: string }[]
 }
 
 function receiptText(org: string, n: number, t: Totals, s: ReturnType<typeof usePos.getState>, accounts: AccountBalance[], warranty?: string): string {
@@ -285,6 +289,11 @@ function TradeInSheet({ open, onOpenChange }: { open: boolean; onOpenChange: (o:
 }
 
 // ── El ticket ────────────────────────────────────────────────────────────────
+/** El ticket vacío: los equipos esperando. */
+const ESPERA = [
+  { key: '1', model: 'iPhone 17', color: 'Lavanda' }, { key: '2', model: 'iPhone 17 Pro', color: 'Naranja cósmico' }, { key: '3', model: 'iPhone Air', color: 'Azul cielo' },
+]
+
 export function Ticket({ onDone, className }: { onDone: (d: SaleDone) => void; className?: string }) {
   const { org, orgId, isAdmin } = useOrg()
   const qc = useQueryClient()
@@ -357,6 +366,7 @@ export function Ticket({ onDone, className }: { onDone: (d: SaleDone) => void; c
         number: res.number, totalUsd: Number(res.total_usd), totalArs: Number(res.total_ars), profitUsd: Number(res.profit_usd),
         receipt: receiptText(org.name, res.number, t, usePos.getState(), active, org.settings.business?.warranty),
         phone: state.customer.phone, customer: state.customer.name,
+        devices: state.lines.filter((l) => l.kind !== 'accessory').map((l) => ({ key: l.key, model: l.model ?? l.title, color: l.color, category: l.category })),
       }
       haptic('success')
       for (const k of [qk.stock, qk.sales, qk.accounts, qk.movements, qk.suppliers, qk.dashboard, qk.contacts, qk.conversations]) {
@@ -375,8 +385,8 @@ export function Ticket({ onDone, className }: { onDone: (d: SaleDone) => void; c
   if (state.lines.length === 0) {
     return (
       <div className={cn('flex h-full flex-col items-center justify-center px-8 text-center', className)}>
-        <span className="grid size-16 place-items-center rounded-[20px] bg-fill-4 text-ink-3"><DeviceMobile size={30} /></span>
-        <p className="t-title3 mt-4">Empezá una venta</p>
+        <PhoneFan h={132} items={ESPERA} active="2" className="max-w-[240px]" />
+        <p className="t-title3 mt-5">Empezá una venta</p>
         <p className="mt-1 max-w-[26ch] text-[15px] leading-5 text-ink-2 lg:text-[13.5px]">Tocá un equipo del stock o algo «a pedido» para sumarlo al ticket.</p>
       </div>
     )
@@ -399,7 +409,8 @@ export function Ticket({ onDone, className }: { onDone: (d: SaleDone) => void; c
         {/* Renglones */}
         <ul className="card rows overflow-hidden">
           {state.lines.map((l) => (
-            <li key={l.key} className="flex items-center gap-3 px-3.5 py-3">
+            <li key={l.key} className="flex animate-fade items-center gap-3 px-3.5 py-2.5" style={{ '--row-inset': '66px' } as React.CSSProperties}>
+              <DeviceTile model={l.model ?? l.title} color={l.color} category={l.category as DeviceCategory} size={40} />
               <span className="min-w-0 flex-1">
                 <span className="block text-[15.5px] leading-5 font-medium lg:text-[14px]">{l.title}</span>
                 <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[12.5px] leading-4 text-ink-2">
@@ -434,7 +445,7 @@ export function Ticket({ onDone, className }: { onDone: (d: SaleDone) => void; c
               draft: {
                 mode: 'total',
                 items: state.lines.map((l) => ({
-                  key: l.key, title: l.title, category: l.category, model: l.title, condition: l.condition, qty: l.qty, unitUsd: l.unitPrice, detail: null,
+                  key: l.key, title: l.title, category: l.category, model: l.model ?? l.title, color: l.color, condition: l.condition, qty: l.qty, unitUsd: l.unitPrice, detail: null,
                 })),
                 tradeIn: state.tradeIns[0] ? { title: state.tradeIns[0].title, valueUsd: state.tradeIns.reduce((a, x) => a + x.valueUsd, 0), model: state.tradeIns[0].model, color: state.tradeIns[0].color } : null,
                 discountUsd: t.discount,
@@ -511,7 +522,10 @@ export function Ticket({ onDone, className }: { onDone: (d: SaleDone) => void; c
               })}
               {state.tradeIns.map((x) => (
                 <li key={x.key} className="flex items-center gap-2.5 px-3.5 py-2.5">
-                  <ArrowsLeftRight size={16} weight="bold" className="shrink-0 text-sys-purple" />
+                  <span className="relative shrink-0">
+                    <DeviceTile model={x.model || x.title} color={x.color} size={36} />
+                    <span className="absolute -right-1 -bottom-1 grid size-[18px] place-items-center rounded-full bg-sys-purple text-white ring-2 ring-surface"><ArrowsLeftRight size={10} weight="bold" /></span>
+                  </span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[15px] font-medium lg:text-[13.5px]">{x.title}</span>
                     <span className="block text-[12px] text-ink-2">En parte de pago{x.battery ? ` · batería ${x.battery}%` : ''}</span>
@@ -560,16 +574,25 @@ export function Ticket({ onDone, className }: { onDone: (d: SaleDone) => void; c
   )
 }
 
-/** La pantalla de «venta hecha»: número, total y el comprobante para mandar. */
+/** La pantalla de «venta hecha»: lo que se llevó, el número, el total y el comprobante para mandar. */
 export function SaleSuccess({ done, onNew }: { done: SaleDone; onNew: () => void }) {
   const { isAdmin } = useOrg()
   const digits = done.phone.replace(/\D/g, '')
   return (
     <div className="flex h-full flex-col items-center justify-center px-6 text-center">
-      <span className="grid size-24 place-items-center rounded-full bg-[color-mix(in_srgb,var(--green)_16%,transparent)] text-sys-green animate-pop">
-        <CheckCircle size={58} weight="fill" />
-      </span>
-      <p className="t-title1 mt-5 animate-rise">Venta #{done.number}</p>
+      {done.devices.length > 0 ? (
+        <div className="relative w-full max-w-[280px] animate-pop">
+          <PhoneFan h={176} eager items={done.devices.slice(0, 5).map((d) => ({ ...d, category: d.category as DeviceCategory, label: d.model }))} active={done.devices[Math.floor((Math.min(5, done.devices.length) - 1) / 2)].key} />
+          <span className="absolute -bottom-5 left-1/2 z-30 grid size-12 -translate-x-1/2 place-items-center rounded-full bg-surface text-sys-green shadow-[0_6px_18px_-4px_rgba(0,0,0,0.35)]">
+            <CheckCircle size={44} weight="fill" />
+          </span>
+        </div>
+      ) : (
+        <span className="grid size-24 place-items-center rounded-full bg-[color-mix(in_srgb,var(--green)_16%,transparent)] text-sys-green animate-pop">
+          <CheckCircle size={58} weight="fill" />
+        </span>
+      )}
+      <p className={cn('t-title1 animate-rise', done.devices.length > 0 ? 'mt-8' : 'mt-5')}>Venta #{done.number}</p>
       <p className="nums mt-1 font-rounded text-[22px] font-semibold animate-rise">{usd(done.totalUsd)}{done.totalArs > 0 && <span className="text-ink-2"> · {ars(done.totalArs)}</span>}</p>
       {isAdmin && <p className="nums mt-1 text-[15px] text-sys-green animate-rise">Ganancia {usd(done.profitUsd)}</p>}
       <div className="mt-7 flex w-full max-w-[320px] flex-col gap-2 animate-rise">

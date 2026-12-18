@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { CaretDown, CaretUp } from '@phosphor-icons/react'
 import type { Condition, PurchaseOrder } from '@/lib/db/types'
+import type { ModelGroup } from '@/lib/data/suppliers'
 import { cn, num } from '@/lib/utils'
 
 /** El punto de color que identifica a un proveedor en toda la sección. */
@@ -35,6 +36,13 @@ export const ESTADO_PEDIDO: Record<PurchaseOrder['status'], { label: string; col
 
 export function capitalizar(text: string): string {
   return text ? text.charAt(0).toLocaleUpperCase('es-AR') + text.slice(1) : text
+}
+
+/** En qué colores viene hoy un modelo, juntando lo que ofrecen todos los proveedores. */
+export function coloresDe(g: ModelGroup): string[] {
+  const out = new Set<string>()
+  for (const r of g.rows) for (const c of r.cells) for (const color of c.offer.colors ?? []) out.add(color)
+  return [...out]
 }
 
 /** Un color del sistema que se lee bien como texto sobre claro y sobre oscuro. */

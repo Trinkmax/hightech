@@ -3,16 +3,19 @@
 // Las piezas del alta de stock: el buscador de ofertas de hoy y los campos de
 // un equipo y de un accesorio. El estado vive en la hoja (add-stock-sheet).
 
-import { useDeferredValue, useId, useMemo, useState } from 'react'
+import { useDeferredValue, useId, useMemo, useState, type CSSProperties } from 'react'
 import { ListMagnifyingGlass, PencilSimple } from '@phosphor-icons/react'
 import { Button } from '@/components/ui/button'
 import { Chips, Pill, Segmented, Stepper } from '@/components/ui/controls'
 import { Field, Input, MoneyInput, SearchField, Select, Textarea } from '@/components/ui/field'
 import { SkeletonRows } from '@/components/ui/list'
 import { useIsDesktop } from '@/components/ui/sheet'
+import { ColorStage, DeviceTile, sameColor } from '@/components/equipos/device-photo'
 import { useOffers } from '@/lib/data/business'
 import { useFxRate } from '@/lib/data/core'
 import type { Condition, Offer, StockItem, SupplierBalance } from '@/lib/db/types'
+import { guessCategory, type DeviceCategory } from '@/lib/domain/devices'
+import { photoOf } from '@/lib/domain/photos'
 import { margin, usdToArs } from '@/lib/domain/pricing'
 import { ars, cn, matches, plural, usd } from '@/lib/utils'
 import { Battery, pctPlain, SupplierTag, Swatch } from './parts'
@@ -149,8 +152,10 @@ export function OfferPicker({
                 key={o.id}
                 type="button"
                 onClick={() => onPick(o)}
-                className="flex w-full items-center gap-3 px-4 py-2.5 text-left outline-offset-[-2px] transition-colors duration-150 active:bg-fill-3 hoverable:hover:bg-fill-3 lg:py-2"
+                className="flex w-full items-center gap-3 px-3 py-2.5 text-left outline-offset-[-2px] transition-colors duration-150 active:bg-fill-3 hoverable:hover:bg-fill-3 lg:py-2"
+                style={{ '--row-inset': '66px' } as CSSProperties}
               >
+                <DeviceTile model={o.model ?? o.variant_label} color={o.colors[0]} colors={o.colors} category={o.category as DeviceCategory} size={42} />
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center gap-1.5">
                     <span className="truncate text-[16px] leading-[21px] font-medium lg:text-[14px] lg:leading-5">{o.variant_label}</span>
@@ -293,8 +298,11 @@ export function DeviceFields({
   const choices = d.offer && colorChoices.length > 0
     ? colorChoices
     : [...colorChoices, ...COMMON_COLORS.filter((c) => !colorChoices.includes(c))].slice(0, 9)
-  const known = choices.find((c) => c.toLowerCase() === d.color.trim().toLowerCase())
-  const typing = otherColor || (!!d.color && !known)
+  const category = (d.offer?.category ?? guessCategory(d.model)) as DeviceCategory
+  // Con fotos de ese modelo, el color se elige tocando el equipo.
+  const photo = photoOf(d.model, d.color, { cover: true })
+  const known = choices.find((c) => c.toLowerCase() === d.color.trim().toLowerCase() || (!!photo && sameColor(d.model, c, d.color)))
+  const typing = otherColor || (!!d.color && !known && !(photo && photoOf(d.model, d.color)?.known))
   const units = Math.max(1, check.imeis.length)
   const used = d.condition === 'used' || d.condition === 'cpo'
   const battery = Number(d.battery)
@@ -344,7 +352,24 @@ export function DeviceFields({
       )}
 
       <Labeled label="Color">
-        <Chips
+        {photo && (
+          <ColorStage
+            model={d.model}
+            category={category}
+            value={d.color}
+            only={d.offer && colorChoices.length > 0 ? colorChoices : undefined}
+            onChange={(name) => {
+              setOtherColor(false)
+              patch({ color: name ?? '' })
+            }}
+          />
+        )}
+        {photo && !typing && (
+          <button type="button" onClick={() => setOtherColor(true)} className="pressable px-1 pt-2.5 text-[13px] leading-none font-medium text-tint lg:text-[12px]">
+            Es otro color
+          </button>
+        )}
+        {!photo && <Chips
           value={typing ? OTHER : known ?? ''}
           onChange={(v) => {
             if (v === OTHER) {
@@ -359,7 +384,7 @@ export function DeviceFields({
             ...choices.map((c) => ({ value: c, label: c, icon: <Swatch color={c} size={14} /> })),
             { value: OTHER, label: 'Otro…' },
           ]}
-        />
+        />}
         {typing && (
           <Input
             aria-label="Otro color"

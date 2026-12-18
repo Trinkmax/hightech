@@ -13,6 +13,8 @@ const MAP: Record<string, string> = {
   'titanio negro': '#3c3c3e', 'titanio blanco': '#f0efea', 'titanio azul': '#3f4a5c', 'verde noche': '#4e5a50', 'verde alpino': '#56685a',
   'azul sierra': '#a5c1dc', 'azul pacifico': '#31597a', 'morado oscuro': '#5a4f66', 'verde azulado': '#a9d3cf', 'azul niebla': '#aabdd6',
   'blanco nube': '#f3f3f0', 'oro claro': '#eee0c2', 'azul profundo': '#2f3e5c', 'naranja cosmico': '#e8773a', 'oro rosa': '#ecc9c0',
+  burdeos: '#5f3138', borgona: '#5f3138', bordo: '#5f3138', glacial: '#a9b9d2', glaciar: '#a9b9d2', 'azul glacial': '#a9b9d2',
+  morado: '#a99be0', 'purpura profundo': '#5a4f66', 'rosa palo': '#fbe6e5', 'cielo nocturno': '#2c3441', 'azul cielo': '#dbe8f2',
 }
 
 const fold = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()

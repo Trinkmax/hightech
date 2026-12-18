@@ -14,17 +14,19 @@ import { Pill, Stepper } from '@/components/ui/controls'
 import { Field, Input, MoneyInput, Textarea } from '@/components/ui/field'
 import { IconTile, Row, Section, Stat } from '@/components/ui/list'
 import { Confirm, Sheet } from '@/components/ui/sheet'
+import { DevicePhoto, stageBackground, stageTone } from '@/components/equipos/device-photo'
 import { useNow } from '@/lib/app/now'
 import { useOrg } from '@/lib/app/providers'
 import { useStock, useSuppliers } from '@/lib/data/business'
 import { useFxRate } from '@/lib/data/core'
 import { useContact, useStockActions, type StockChanges } from '@/lib/data/stock-finance'
 import type { StockItem } from '@/lib/db/types'
+import type { DeviceCategory } from '@/lib/domain/devices'
 import { margin, usdToArs } from '@/lib/domain/pricing'
 import { haptic } from '@/lib/haptics'
 import { errorMessage } from '@/lib/supabase/client'
 import { ars, dateTime, firstName, plural, usd } from '@/lib/utils'
-import { Age, Battery, pctPlain, SupplierTag, Swatch } from './parts'
+import { Age, Battery, pctPlain, SupplierTag } from './parts'
 import { ButtonLink, copyText, Group, Saved, useFlash, useLatest } from './shared'
 import { CONDITION_LABEL, OWNERSHIP_META, STATUS_META } from './stock-lib'
 
@@ -242,6 +244,18 @@ export function StockDetailSheet({
     }
   }
 
+  const pills = (
+    <>
+      <Pill color={own.color}>{own.label}</Pill>
+      {status && (
+        <Pill color={status.color}>
+          {status.label}
+          {reserved && holder?.name ? ` para ${firstName(holder.name) ?? holder.name}` : ''}
+        </Pill>
+      )}
+    </>
+  )
+
   const footer =
     device && item.status === 'service' ? (
       <Button
@@ -296,9 +310,7 @@ export function StockDetailSheet({
         onOpenChange={onOpenChange}
         size="md"
         leading={
-          device ? (
-            <Swatch color={item.color} size={30} />
-          ) : (
+          device ? undefined : (
             <span className="grid size-[30px] shrink-0 place-items-center rounded-[9px] bg-fill-3 text-ink-2">
               {item.category === 'airpods' ? <Headphones size={18} /> : <Package size={18} />}
             </span>
@@ -314,16 +326,23 @@ export function StockDetailSheet({
       >
         {/* key: al abrir otra unidad, los campos a medio editar no se arrastran. */}
         <div key={item.id} className="space-y-5 pt-1 pb-2">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Pill color={own.color}>{own.label}</Pill>
-            {status && (
-              <Pill color={status.color}>
-                {status.label}
-                {reserved && holder?.name ? ` para ${firstName(holder.name) ?? holder.name}` : ''}
-              </Pill>
-            )}
-            {!!item.battery_health && item.condition !== 'new' && <Battery pct={item.battery_health} className="ml-1 text-[13px]" />}
-          </div>
+          {device ? (
+            // El equipo, en su color: de un vistazo se sabe que es ése y no otro.
+            <div className="relative overflow-hidden rounded-[22px] lg:rounded-[18px]" style={{ background: stageBackground(stageTone(item.model ?? item.title, item.color)) }}>
+              <DevicePhoto
+                model={item.model ?? item.title} color={item.color} category={item.category as DeviceCategory} view="duo" h={196} eager
+                className="mx-auto mt-5 mb-[-22px] h-[196px] w-auto max-w-[80%] object-contain"
+              />
+              <div className="absolute inset-x-3 top-3 flex items-start justify-between gap-2">
+                <div className="flex flex-col items-start gap-1.5">{pills}</div>
+                {!!item.battery_health && item.condition !== 'new' && (
+                  <span className="rounded-full bg-surface px-2.5 py-1 text-[13px] shadow-[0_1px_5px_rgba(0,0,0,0.14)]"><Battery pct={item.battery_health} /></span>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-1.5">{pills}</div>
+          )}
 
           <PriceBlock item={item} onSave={(price_usd) => save({ price_usd })} />
 

@@ -23,8 +23,10 @@ import { Chips, Pill, Segmented } from '@/components/ui/controls'
 import { SearchField } from '@/components/ui/field'
 import { Empty } from '@/components/ui/list'
 import { useIsDesktop } from '@/components/ui/sheet'
+import { DeviceTile } from '@/components/equipos/device-photo'
+import type { DeviceCategory } from '@/lib/domain/devices'
 import { agregarAlPedido, copiarPrecio } from './acciones'
-import { CONDICION, capitalizar, Movimiento, Punto, tinta } from './comun'
+import { CONDICION, capitalizar, coloresDe, Movimiento, Punto, tinta } from './comun'
 import { EsqueletoTabla, TablaPrecios } from './tabla-precios'
 
 export const FILTROS_INICIALES: BoardFilter = { query: '', category: 'todos', condition: 'new' }
@@ -187,7 +189,7 @@ const FilaVariante = memo(function FilaVariante({
 // que ya pasaron: sin eso se verían asomar, desteñidas, entre la barra y el
 // nombre. El degradé de abajo (::after) hace que las filas se pierdan suave.
 const ENCABEZADO =
-  't-headline sticky top-[calc(var(--safe-top)+52px)] z-10 -mx-1 flex h-12 items-end bg-canvas px-5 pb-1.5 ' +
+  't-headline sticky top-[calc(var(--safe-top)+52px)] z-10 -mx-1 flex h-[52px] items-center gap-2.5 bg-canvas px-2 ' +
   'before:pointer-events-none before:absolute before:inset-x-0 before:bottom-full before:h-32 before:bg-canvas ' +
   'after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-2 after:bg-[linear-gradient(to_bottom,var(--canvas),transparent)]'
 
@@ -210,9 +212,10 @@ function Secciones({
         // encabezado nunca tapa la tarjeta de la sección de arriba.
         <section key={g.key} className="relative" style={{ zIndex: groups.length - i }}>
           <h3 className={ENCABEZADO}>
+            <DeviceTile model={g.title} colors={coloresDe(g)} category={g.rows[0]?.category as DeviceCategory} cover size={38} />
             <span className="truncate">{g.title}</span>
           </h3>
-          <ul className="card rows mt-2 overflow-hidden">
+          <ul className="card rows mt-1 overflow-hidden">
             {g.rows.map((r) => (
               <FilaVariante key={r.key} row={r} suppliers={suppliers} orgId={orgId} />
             ))}
