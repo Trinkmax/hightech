@@ -293,7 +293,10 @@ async function whatsapp(ctx: Context, pin: string | null): Promise<Report> {
 // ── Instagram ────────────────────────────────────────────────────────────────
 
 // Los permisos que necesita la clave para llegar a Instagram por la página de Facebook.
-const PAGE_SCOPES = 'instagram_basic, instagram_manage_messages, pages_show_list, pages_read_engagement, pages_manage_metadata y business_management'
+const PAGE_SCOPE_LIST = ['instagram_basic', 'instagram_manage_messages', 'pages_show_list', 'pages_read_engagement', 'pages_manage_metadata', 'business_management']
+/** «a, b y c». */
+const enumerate = (xs: string[]): string => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} y ${xs.at(-1)}` : xs[0] ?? '')
+const PAGE_SCOPES = enumerate(PAGE_SCOPE_LIST)
 
 /** Meta suele nombrar el permiso que falta: «… one of these permissions is needed: pages_messaging». */
 const namedScope = (message: string): string | null => message.match(/\b(pages_[a-z_]+|instagram_[a-z_]+|business_management)\b/)?.[1] ?? null
@@ -378,6 +381,8 @@ async function instagram(ctx: Context, keep: (token: string) => Promise<void>): 
   if (!found.ok) {
     note(ctx, 'cuenta', found)
     const { code } = found.error
+    // Con los permisos de la clave a la vista se nombra el que falta, en vez de mandar a revisar todo.
+    const lacking = facebook && info?.scopes ? PAGE_SCOPE_LIST.filter((s) => !info.scopes!.includes(s)) : []
     checks.push(
       code === 190
         ? { key: 'clave', state: 'error', text: 'La clave no sirve o ya venció. Generá otra en Meta y pegala de nuevo.' }
@@ -385,9 +390,11 @@ async function instagram(ctx: Context, keep: (token: string) => Promise<void>): 
           ? {
               key: 'numero',
               state: 'error',
-              text: facebook
-                ? `Esta clave no llega a la cuenta de Instagram. En Meta, asignale al usuario del sistema la página de Facebook vinculada a la cuenta, con control total, y generá la clave con ${PAGE_SCOPES}.`
-                : 'Esta clave no llega a la cuenta de Instagram. Generala de nuevo entrando con esa cuenta.',
+              text: !facebook
+                ? 'Esta clave no llega a la cuenta de Instagram. Generala de nuevo entrando con esa cuenta.'
+                : lacking.length
+                  ? `A la clave le falta${lacking.length > 1 ? 'n los permisos' : ' el permiso'} ${enumerate(lacking)}: sin ${lacking.length > 1 ? 'ellos' : 'él'} no llega a la cuenta de Instagram. Generá otra desde el usuario del sistema con ${PAGE_SCOPES}.`
+                  : `Esta clave no llega a la cuenta de Instagram. En Meta, asignale al usuario del sistema la página de Facebook vinculada a la cuenta, con «Mensajes y llamadas» y «Actividad de la comunidad», y generá la clave con ${PAGE_SCOPES}.`,
             }
           : { key: 'numero', state: 'error', text: NO_ANSWER },
     )
